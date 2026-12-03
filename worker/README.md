@@ -40,7 +40,7 @@ run_dir=$(docker run --rm -v "$PWD/runs:/runs" net-analyzer-worker capture \
 
 The capture and result files are under `./runs/<run-id>/` on the host. On Linux, the container's default user owns the capture files.
 
-The four built-in preset IDs are `us-east-1-small`, `us-east-1-large`, `ap-northeast-1-small`, and `ap-northeast-1-large`. The small download is 51,200 bytes and the large one is 5,120,000 bytes. Supply `--targets` to use an operator-managed target registry. [AWS Speed Comparison Tool documentation](https://docs.aws.amazon.com/global-accelerator/latest/dg/introduction-speed-comparison-tool.html)
+The four built-in preset IDs are `us-east-1-small`, `us-east-1-large`, `ap-northeast-1-small`, and `ap-northeast-1-large`. The small download is 51,200 bytes and the large one is 10,485,760 bytes (10 MiB, the largest these endpoints serve). Supply `--targets` to use an operator-managed target registry. [AWS Speed Comparison Tool documentation](https://docs.aws.amazon.com/global-accelerator/latest/dg/introduction-speed-comparison-tool.html)
 
 ## Run live comparisons in the browser
 
@@ -53,7 +53,7 @@ docker run --rm -p 127.0.0.1:8080:8080 \
   --host 0.0.0.0 --source local --sources /config/sources.json
 ```
 
-In a second terminal, run `cd web && npm ci && npm run dev`. Open the URL Vite prints, select **Live runs**, choose targets A and B, and select **Run comparison**. Each slot shows its progress. Once both measurements finish, the timeline and layer details display the captured results. **Demo data** works with the controller stopped.
+In a second terminal, run `cd web && npm ci && npm run dev`. Open the URL Vite prints, choose target regions A and B, and select **Run comparison**. The run measures every download size the two regions share, smallest first, and each **Download size** tab shows its progress. Once both measurements for a size finish, its tab displays the captured timeline and layer details. Choosing the same region for A and B compares that region's smallest and largest downloads instead.
 
 Vite proxies `/api` to `http://127.0.0.1:8080` in dev and preview. Set `NET_ANALYZER_API_URL` before starting Vite to use a different controller address. A hosted build expects `/api` on the same origin. The local controller runs one capture at a time, retains recent results in memory, and removes temporary captures after analysis.
 

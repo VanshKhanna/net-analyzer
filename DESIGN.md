@@ -149,7 +149,7 @@ Comparison is client-side: fetch two `RunResult`s and diff them.
 
 ### 4.3 Seeds and fixtures
 
-The MVP sends live requests from `us-west-2` to regional HTTPS presets in `us-east-1` and `ap-northeast-1`. Each region offers 51,200-byte and 5,120,000-byte downloads, both within the 10 MiB design cap. See the [target registry](contracts/targets.json).
+The MVP sends live requests from `us-west-2` to regional HTTPS presets in `us-east-1` and `ap-northeast-1`. Each region offers a 51,200-byte download and a 10,485,760-byte download. The larger one is at the 10 MiB design cap and is the largest size the endpoints serve. See the [target registry](contracts/targets.json).
 
 Each file in `contracts/fixtures/` contains one synthetic `RunResult`. The UX should identify these runs as demo data. The sizes below are modeled values for the demo and do not generate live traffic.
 

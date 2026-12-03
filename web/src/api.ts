@@ -23,7 +23,7 @@ export async function loadPresets(signal: AbortSignal) {
     request<SourceRegion[]>("/sources", signal),
     request<PresetTarget[]>("/targets", signal),
   ]);
-  if (!sources.length || !targets.length) throw new Error("No live presets are available.");
+  if (!sources.length || !targets.length) throw new Error("No presets are available.");
   return { sources, targets };
 }
 
