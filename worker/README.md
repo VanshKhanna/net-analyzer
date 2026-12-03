@@ -40,7 +40,7 @@ run_dir=$(docker run --rm -v "$PWD/runs:/runs" net-analyzer-worker capture \
 
 The capture and result files are under `./runs/<run-id>/` on the host. On Linux, the container's default user owns the capture files.
 
-The four built-in preset IDs are `us-east-1-small`, `us-east-1-large`, `ap-northeast-1-small`, and `ap-northeast-1-large`. The small download is 51,200 bytes and the large one is 5,120,000 bytes. Supply `--targets` to use an operator-managed target registry. [AWS Speed Comparison Tool documentation](https://docs.aws.amazon.com/global-accelerator/latest/dg/introduction-speed-comparison-tool.html)
+The four built-in preset IDs are `us-east-1-small`, `us-east-1-large`, `ap-northeast-1-small`, and `ap-northeast-1-large`. The small download is 51,200 bytes and the large one is 10,485,760 bytes (10 MiB, the largest these endpoints serve). Supply `--targets` to use an operator-managed target registry. [AWS Speed Comparison Tool documentation](https://docs.aws.amazon.com/global-accelerator/latest/dg/introduction-speed-comparison-tool.html)
 
 ## Run live comparisons in the browser
 

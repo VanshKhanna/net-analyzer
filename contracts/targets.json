@@ -17,18 +17,18 @@
   },
   {
     "id": "us-east-1-large",
-    "label": "Virginia · 5 MB",
-    "url": "https://net-analyzer-0.direct.us-east-1.prod.endpoints.ubiquity.aws.a2z.com/api/burst/5120000",
+    "label": "Virginia · 10 MB",
+    "url": "https://net-analyzer-0.direct.us-east-1.prod.endpoints.ubiquity.aws.a2z.com/api/burst/10485760",
     "region": "us-east-1",
     "location": { "lat": 39.04, "lon": -77.49, "city": "Ashburn", "country": "US", "source": "registry", "confidence": "high" },
-    "sizeBytes": 5120000
+    "sizeBytes": 10485760
   },
   {
     "id": "ap-northeast-1-large",
-    "label": "Tokyo · 5 MB",
-    "url": "https://net-analyzer-0.direct.ap-northeast-1.prod.endpoints.ubiquity.aws.a2z.com/api/burst/5120000",
+    "label": "Tokyo · 10 MB",
+    "url": "https://net-analyzer-0.direct.ap-northeast-1.prod.endpoints.ubiquity.aws.a2z.com/api/burst/10485760",
     "region": "ap-northeast-1",
     "location": { "lat": 35.68, "lon": 139.69, "city": "Tokyo", "country": "JP", "source": "registry", "confidence": "high" },
-    "sizeBytes": 5120000
+    "sizeBytes": 10485760
   }
 ]
