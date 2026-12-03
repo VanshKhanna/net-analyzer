@@ -3,4 +3,9 @@ dummy-data/
 .venv/
 __pycache__/
 /runs/
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
 
