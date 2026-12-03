@@ -25,3 +25,11 @@ output "log_group" {
   description = "CloudWatch Logs group name."
   value       = aws_cloudwatch_log_group.worker.name
 }
+
+output "vpc_id" {
+  value = aws_vpc.worker.id
+}
+
+output "route_table_id" {
+  value = aws_route_table.worker.id
+}

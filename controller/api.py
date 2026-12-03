@@ -20,19 +20,15 @@ SUMMARY_FIELDS = (
 )
 
 
-class RunServer(ThreadingHTTPServer):
-    def __init__(self, address, source, targets, fixtures, measure):
+class LocalRuns:
+    def __init__(self, source, targets, measure):
         self.source = source
-        self.targets = {target["id"]: target for target in targets}
-        self.fixtures = fixtures
+        self.targets = targets
         self.measure = measure
         self.runs = {}
         self.lock = Lock()
         self.executor = ThreadPoolExecutor(max_workers=1)
-        super().__init__(address, RunHandler)
-
-    def server_close(self):
-        super().server_close()
+    def close(self):
         self.executor.shutdown(cancel_futures=True)
 
     def counts(self):
@@ -102,6 +98,20 @@ class RunServer(ThreadingHTTPServer):
             yield run_id, run
 
 
+class RunServer(ThreadingHTTPServer):
+    def __init__(self, address, source, targets, fixtures, measure=None, *, runs=None, live_enabled=True):
+        self.source = source
+        self.targets = {target["id"]: target for target in targets}
+        self.fixtures = fixtures
+        self.runs = runs if runs is not None else LocalRuns(source, self.targets, measure)
+        self.live_enabled = live_enabled
+        super().__init__(address, RunHandler)
+
+    def server_close(self):
+        super().server_close()
+        self.runs.close()
+
+
 class RunHandler(BaseHTTPRequestHandler):
     timeout = 10
 
@@ -120,14 +130,17 @@ class RunHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         path, _, query = self.path.partition("?")
         server = self.server
-        if path == "/api/sources":
-            self.send_json(200, [server.source])
+        runs = server.runs
+        if path == "/healthz":
+            self.send_json(200, {"ok": True})
+        elif path == "/api/sources":
+            self.send_json(200, [server.source] if server.live_enabled else [])
         elif path == "/api/targets":
-            self.send_json(200, list(server.targets.values()))
+            self.send_json(200, list(server.targets.values()) if server.live_enabled else [])
         elif path == "/api/fixtures":
             self.send_json(200, server.fixtures)
         elif path == "/api/status":
-            self.send_json(200, {server.source["id"]: server.counts()})
+            self.run_response(lambda: {server.source["id"]: runs.counts()})
         elif path == "/api/runs":
             try:
                 limit = int(parse_qs(query, keep_blank_values=True).get("limit", ["20"])[0])
@@ -136,15 +149,23 @@ class RunHandler(BaseHTTPRequestHandler):
             except ValueError:
                 self.error(400, f"Limit must be an integer from 1 to {RECENT_RUNS}.")
                 return
-            self.send_json(200, server.recent(limit))
+            self.run_response(lambda: runs.recent(limit))
         elif path.startswith("/api/runs/"):
-            run = server.get_run(path.removeprefix("/api/runs/"))
-            if run is None:
-                self.error(404, "Run not found. It may have expired or the controller may have restarted.")
-            else:
-                self.send_json(200, run)
+            self.run_response(lambda: runs.get_run(path.removeprefix("/api/runs/")))
         else:
             self.error(404, "Endpoint not found.")
+
+    def run_response(self, read):
+        try:
+            payload = read()
+        except Exception:
+            logging.exception("Could not read run state")
+            self.error(503, "The run service is temporarily unavailable.", "INTERNAL")
+            return
+        if payload is None:
+            self.error(404, "Run not found. It may have expired.")
+        else:
+            self.send_json(200, payload)
 
     def do_POST(self):
         if self.path != "/api/runs":
@@ -160,6 +181,9 @@ class RunHandler(BaseHTTPRequestHandler):
             return
 
         server = self.server
+        if not server.live_enabled:
+            self.error(503, "Live runs are paused. Demo data is available.", "INTERNAL")
+            return
         if not isinstance(request, dict) or request.get("sourceId") != server.source["id"]:
             self.error(400, "Select an available source.")
             return
@@ -169,7 +193,16 @@ class RunHandler(BaseHTTPRequestHandler):
             self.error(400, "Select a registered preset target.")
             return
 
-        run = server.submit(target_id)
+        try:
+            run = server.runs.submit(target_id)
+        except RunFailure as failure:
+            status = {"RATE_LIMITED": 429, "TARGET_BLOCKED": 403}.get(failure.code, 400)
+            self.error(status, str(failure), failure.code)
+            return
+        except Exception:
+            logging.exception("Could not submit run")
+            self.error(503, "The run service is temporarily unavailable.", "INTERNAL")
+            return
         if run is None:
             self.error(429, "The run queue is full. Try again when a run finishes.", "QUEUE_FULL")
         else:

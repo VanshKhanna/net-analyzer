@@ -140,7 +140,7 @@ resource "aws_ecs_task_definition" "worker" {
     cpu_architecture        = "X86_64"
   }
 
-  container_definitions = jsonencode([{
+  container_definitions = jsonencode([merge({
     name      = "worker"
     image     = var.image
     essential = true
@@ -157,7 +157,8 @@ resource "aws_ecs_task_definition" "worker" {
         awslogs-stream-prefix = "ecs"
       }
     }
-  }])
+    }, var.entry_point == null ? {} : { entryPoint = var.entry_point },
+  var.stop_timeout == null ? {} : { stopTimeout = var.stop_timeout })])
 
   depends_on = [aws_iam_role_policy.execution, aws_iam_role_policy.task]
 }

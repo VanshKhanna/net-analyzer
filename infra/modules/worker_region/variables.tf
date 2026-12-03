@@ -23,3 +23,15 @@ variable "task_policy" {
   description = "IAM policy JSON for the worker application role."
   type        = string
 }
+
+variable "entry_point" {
+  description = "Optional entry point for the worker container."
+  type        = list(string)
+  default     = null
+}
+
+variable "stop_timeout" {
+  description = "Optional task stop timeout in seconds."
+  type        = number
+  default     = null
+}

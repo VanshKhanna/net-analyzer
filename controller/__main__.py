@@ -1,6 +1,8 @@
 """Start the local controller with the source of the capture host."""
 
 import argparse
+import logging
+import os
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -16,22 +18,33 @@ def main() -> None:
     parser.add_argument("--port", default=8080, type=int)
     parser.add_argument("--source", required=True, help="Registry ID of the capture host's vantage point.")
     parser.add_argument("--sources", type=Path, default=CONTRACTS / "sources.json", help="Operator source registry.")
+    parser.add_argument("--backend", choices=("local", "aws"), default="local")
     parser.add_argument("--interface", default="any" if sys.platform.startswith("linux") else None,
                         help="tcpdump interface. Defaults to any on Linux.")
     args = parser.parse_args()
-    if not args.interface:
+    if args.backend == "local" and not args.interface:
         parser.error("Pass --interface with the tcpdump interface for this vantage point.")
 
     try:
-        from worker.analyze import analyze_run
-        from worker.capture import capture_run
-
         source = registry_entry(args.sources, args.source, "source")
         source_error = next(contract_validator("sourceRegion").iter_errors(source), None)
         if source_error:
             parser.error(f"Invalid source at {source_error.json_path}: {source_error.message}")
         targets = read_json(CONTRACTS / "targets.json")
         fixtures = [read_json(path) for path in sorted((CONTRACTS / "fixtures").glob("*.json"))]
+
+        if args.backend == "aws":
+            from .cloud import CloudRuns
+
+            logging.basicConfig(level=logging.INFO)
+            with RunServer((args.host, args.port), source, targets, fixtures,
+                           runs=CloudRuns(source, targets),
+                           live_enabled=os.environ.get("LIVE_RUNS_ENABLED", "true") == "true") as server:
+                server.serve_forever()
+            return
+
+        from worker.analyze import analyze_run
+        from worker.capture import capture_run
 
         def measure(source, preset):
             with TemporaryDirectory(prefix="net-analyzer-") as scratch:
