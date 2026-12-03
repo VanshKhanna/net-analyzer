@@ -149,9 +149,9 @@ Comparison is client-side: fetch two `RunResult`s and diff them.
 
 ### 4.3 Seeds and fixtures
 
-MVP sources: `us-west-2`. MVP preset targets: a small regional endpoint and a 25 MB S3 object in each of `us-east-1` and `ap-northeast-1`.
+The MVP source is `us-west-2`. Live presets use the direct regional HTTPS endpoints from the AWS Global Accelerator Speed Comparison Tool. Each region offers a 50 KB download (51,200 bytes) and a 5 MB download (5,120,000 bytes). The connections terminate at regional Application Load Balancers in `us-east-1` and `ap-northeast-1`. [AWS Speed Comparison Tool documentation](https://docs.aws.amazon.com/global-accelerator/latest/dg/introduction-speed-comparison-tool.html)
 
-Each file in `contracts/fixtures/` contains one synthetic `RunResult`. The UX should identify these runs as demo data. The target registry uses placeholder URLs under `.example` until the preset endpoints are provisioned.
+Each file in `contracts/fixtures/` contains one synthetic `RunResult`. The UX should identify these runs as demo data. The fixtures model 4 KB and 25 MB transfers.
 
 | Fixture | Source → target | Regime |
 |---|---|---|

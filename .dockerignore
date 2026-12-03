@@ -1,0 +1,7 @@
+**
+!contracts/
+!contracts/**
+!worker/
+!worker/*.py
+!worker/Dockerfile
+!worker/requirements.txt
