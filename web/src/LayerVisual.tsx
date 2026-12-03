@@ -91,7 +91,7 @@ function TransportVisual({ runs }: Omit<LayerVisualProps, "layer">) {
   if (series.every((rounds) => rounds.length < 2)) {
     return (
       <p className="visual-note">
-        Too small to grow the TCP window. Try 25 MB.
+        Too small to grow the TCP window. The larger download shows it.
       </p>
     );
   }

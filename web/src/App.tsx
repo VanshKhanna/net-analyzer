@@ -270,7 +270,18 @@ export function App() {
       </header>
       <main>
         <div className="intro">
-          <h1>Compare requests</h1>
+          <h1>Watch a request cross the layers</h1>
+          <p>Your networks course teaches the layers as a diagram. Here you can watch them work on a real request.</p>
+          <p>
+            Pick a source and two destinations, one near and one far. We send a live HTTPS download to each, capture
+            every packet, and show where the time went at each layer: the distance the signal has to cover, the packets
+            on the wire, the TCP handshake and window growth, and the HTTP exchange on top.
+          </p>
+          <p>
+            Each run repeats at a small and a large size, because they are slow for different reasons. A small download
+            is nearly all round trips: DNS, the TCP and TLS handshakes, then the request. A large one is limited by how
+            quickly TCP ramps up its sending rate.
+          </p>
         </div>
         <LiveComparison />
       </main>

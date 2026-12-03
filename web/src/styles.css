@@ -66,7 +66,8 @@ h1, h2, h3, p, dl, dd { margin: 0; }
 main { padding-block: 2.5rem 4rem; }
 .intro { margin-bottom: 1.5rem; }
 h1 { font-size: clamp(2.25rem, 5vw, 3.375rem); line-height: 1.11; letter-spacing: -.055em; }
-.intro p { margin-top: .625rem; font-size: 1.0625rem; line-height: 1.5; color: var(--muted); }
+.intro p { max-width: 46rem; margin-top: .75rem; font-size: 1.0625rem; line-height: 1.55; color: var(--muted); }
+.intro h1 + p { margin-top: 1rem; color: var(--ink); font-weight: 600; }
 .panel, .metric-card { border: 1px solid var(--line); border-radius: 1rem; background: #fff; }
 .setup { padding: 1.125rem 1.25rem; }
 .pickers { display: grid; grid-template-columns: 1fr 1.25fr 1.25fr; gap: 1rem; }
