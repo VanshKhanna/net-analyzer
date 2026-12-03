@@ -54,17 +54,11 @@ export function firstByte(run: RunResult) {
   return dns.value + tcpConnect.value + (tlsHandshake?.value ?? 0) + serverWait.value;
 }
 
-export function comparisonInsight(a: RunResult, b: RunResult) {
-  const firstByteChange = firstByte(b) - firstByte(a);
-  const transferChange = b.layers.application.phases.transfer.value - a.layers.application.phases.transfer.value;
-
-  if (firstByteChange === 0 && transferChange === 0) {
-    return "Both runs have the same first-byte and body transfer times.";
-  }
-  if (Math.abs(transferChange) > Math.abs(firstByteChange)) {
-    const slowerRun = transferChange > 0 ? "B" : "A";
-    return `The response body takes ${formatDuration(Math.abs(transferChange))} longer to download in run ${slowerRun}.`;
-  }
-  const slowerRun = firstByteChange > 0 ? "B" : "A";
-  return `Run ${slowerRun} reaches the first byte ${formatDuration(Math.abs(firstByteChange))} later.`;
+export function roundTrip(run: RunResult) {
+  return run.layers.physical.measuredRtt?.value
+    ?? run.layers.transport.rtt?.value
+    ?? run.layers.application.phases.tcpConnect.value;
 }
+
+// Top (application) to bottom (physical), as the stack is drawn.
+export const layerOrder: readonly Layer[] = ["application", "transport", "network", "physical"];

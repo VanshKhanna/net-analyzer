@@ -6,7 +6,6 @@ import { Slot } from "./Slot";
 interface TimelineProps {
   runs: readonly [RunResult, RunResult];
   labels: readonly [string, string];
-  insight: string;
   selectedEvent: SelectedEvent | null;
 }
 
@@ -25,7 +24,7 @@ function getAxisEnd(runs: TimelineProps["runs"]) {
   return step * magnitude * tickCount;
 }
 
-export function Timeline({ runs, labels, insight, selectedEvent }: TimelineProps) {
+export function Timeline({ runs, labels, selectedEvent }: TimelineProps) {
   const axisEnd = getAxisEnd(runs);
   const selectedTime = selectedEvent?.event.t;
   const eventPosition = selectedTime === undefined ? undefined : `${selectedTime / axisEnd * 100}%`;
@@ -33,10 +32,8 @@ export function Timeline({ runs, labels, insight, selectedEvent }: TimelineProps
   return (
     <section className="panel timeline" id="request-timeline" aria-labelledby="timeline-title">
       <div className="section-heading">
-        <h2 id="timeline-title">Request timeline</h2>
-        <span className="timeline-caption">Elapsed time from run start</span>
+        <h2 id="timeline-title">Timeline</h2>
       </div>
-      <p className="insight" aria-live="polite">{insight}</p>
       <div className="chart">
         {runs.map((run, index) => {
           const slot = slots[index];

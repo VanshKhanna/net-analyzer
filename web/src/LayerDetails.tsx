@@ -90,6 +90,8 @@ export function LayerDetails({ layer, runs, labels, selectedEvent, onSelectEvent
 
   return (
     <div className="layer-content">
+      <details className="all-metrics">
+        <summary>Details</summary>
       <div className="run-details">
         {runs.map((run, index) => {
           const slot = index === 0 ? "A" : "B";
@@ -184,6 +186,7 @@ export function LayerDetails({ layer, runs, labels, selectedEvent, onSelectEvent
           </div>
         </div>
       )}
+      </details>
     </div>
   );
 }
