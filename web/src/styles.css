@@ -62,24 +62,6 @@ h1, h2, h3, p, dl, dd { margin: 0; }
 .brand-mark i { display: block; width: 3px; height: .65rem; border-radius: 2px; background: #fff; }
 .brand-mark i:nth-child(2) { height: 1.1rem; background: #98b0ff; }
 .brand-mark i:nth-child(3) { height: .85rem; }
-.mode-picker {
-  display: flex;
-  gap: .125rem;
-  padding: .1875rem;
-  border: 1px solid #dce5fc;
-  border-radius: .65rem;
-  background: #f2f6ff;
-}
-.mode-picker button {
-  padding: .3125rem .5625rem;
-  border: 1px solid transparent;
-  border-radius: .45rem;
-  background: transparent;
-  color: #344972;
-  font-size: .875rem;
-  font-weight: 650;
-}
-.mode-picker button[aria-pressed="true"] { background: #fff; border-color: #dce5fc; color: var(--blue); }
 
 main { padding-block: 2.5rem 4rem; }
 .intro { margin-bottom: 1.5rem; }

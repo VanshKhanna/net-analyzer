@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Layer, RunDetailsResponse, SourceRegion } from "../../contracts/types";
 import { loadPresets, runMeasurement } from "./api";
-import { demoRuns, demoSources, demoTargets } from "./fixtures";
 import { LayerDetails } from "./LayerDetails";
 import { LayerStack } from "./LayerStack";
 import { LayerVisual } from "./LayerVisual";
@@ -10,10 +9,6 @@ import type { SelectedEvent } from "./results";
 import { Slot } from "./Slot";
 import { Timeline } from "./Timeline";
 import { WorldMap } from "./WorldMap";
-
-function findRun(sourceId: string, targetId: string) {
-  return demoRuns.find((run) => run.sourceId === sourceId && run.target.kind === "preset" && run.target.id === targetId);
-}
 
 // One download a region offers. Targets that share `region` are the same place at different sizes.
 export interface TargetOption { id: string; region: string; label: string; sizeBytes: number; sizeLabel: string }
@@ -61,21 +56,14 @@ const params = new URLSearchParams(window.location.search);
 const initialLayer = (Object.keys(layerLabels) as Layer[]).find((key) => key === params.get("layer")) ?? "physical";
 const initialView = Number(params.get("size")) || 0;
 
-function Comparison({ sources, targets, demo = false }: {
-  sources: SourceRegion[];
-  targets: TargetOption[];
-  demo?: boolean;
-}) {
-  const targetsFrom = (source: string) => targets.filter((target) => !demo || findRun(source, target.id))
-    .sort((a, b) => a.sizeBytes - b.sizeBytes);
-  const regionsOf = (available: TargetOption[]) => [...new Map(available.map((target) => [target.region, target])).values()];
-  const defaultRegions = (source: string): readonly [string, string] => {
-    const regions = regionsOf(targetsFrom(source));
-    return [regions[0].region, (regions[1] ?? regions[0]).region];
-  };
+function Comparison({ sources, targets }: { sources: SourceRegion[]; targets: TargetOption[] }) {
+  const availableTargets = [...targets].sort((a, b) => a.sizeBytes - b.sizeBytes);
+  const regions = [...new Map(availableTargets.map((target) => [target.region, target])).values()];
 
   const [sourceId, setSourceId] = useState(sources[0].id);
-  const [regionIds, setRegionIds] = useState(() => defaultRegions(sourceId));
+  const [regionIds, setRegionIds] = useState<readonly [string, string]>(
+    [regions[0].region, (regions[1] ?? regions[0]).region],
+  );
   const [viewIndex, setViewIndex] = useState(initialView);
   const [layer, setLayer] = useState<Layer>(initialLayer);
   const [selectedEvent, setSelectedEvent] = useState<SelectedEvent | null>(null);
@@ -85,13 +73,11 @@ function Comparison({ sources, targets, demo = false }: {
   useEffect(() => () => active.current?.abort(), []);
 
   const busy = Object.values(liveRuns).some((run) => run.status !== "done" && run.status !== "failed");
-  const availableTargets = targetsFrom(sourceId);
-  const regions = regionsOf(availableTargets);
   const [targetsA, targetsB] = regionIds.map((region) => availableTargets.filter((target) => target.region === region));
   const views = comparisonViews(targetsA, targetsB);
   const view = views[viewIndex] ?? views[0];
   const result = (target: TargetOption) => {
-    const run = demo ? findRun(sourceId, target.id) : liveRuns[target.id];
+    const run = liveRuns[target.id];
     return run?.status === "done" ? run : null;
   };
   const a = view && result(view.targets[0]);
@@ -106,7 +92,8 @@ function Comparison({ sources, targets, demo = false }: {
 
   function selectSource(id: string) {
     setSourceId(id);
-    selectRegions(defaultRegions(id));
+    setSelectedEvent(null);
+    setLiveRuns({});
   }
 
   function selectRegions(ids: readonly [string, string]) {
@@ -160,7 +147,7 @@ function Comparison({ sources, targets, demo = false }: {
           <label className="picker">
             <span className="picker-label">Source</span>
             <select disabled={busy} value={sourceId} onChange={(event) => selectSource(event.target.value)}>
-              {sources.filter((source) => !demo || demoRuns.some((run) => run.sourceId === source.id)).map((source) => (
+              {sources.map((source) => (
                 <option key={source.id} value={source.id}>{source.label} · {source.region}</option>
               ))}
             </select>
@@ -184,9 +171,9 @@ function Comparison({ sources, targets, demo = false }: {
           ))}
         </div>
         <div className="run-row">
-          {!demo && <button className="run-button" type="button" disabled={busy} onClick={startComparison}>
+          <button className="run-button" type="button" disabled={busy} onClick={startComparison}>
             Run comparison
-          </button>}
+          </button>
           <div className="sizes" role="group" aria-label="Download size">
             <span className="sizes-label">Download size</span>
             {views.map(({ label, targets }, index) => {
@@ -199,11 +186,11 @@ function Comparison({ sources, targets, demo = false }: {
             })}
           </div>
         </div>
-        {!demo && <div className="run-statuses" role="status">
+        <div className="run-statuses" role="status">
           {failures.map(({ slot, target, message }) => (
             <p className="run-error" key={`${slot}-${target.id}`}><Slot slot={slot} /> {targetLabel(target)} failed · {message}</p>
           ))}
-        </div>}
+        </div>
       </section>
 
       {a && b && labels && (
@@ -265,14 +252,12 @@ function LiveComparison() {
           setError(null);
           setAttempt(attempt + 1);
         }}>Retry connection</button>
-      </div> : <p role="status">Loading live presets…</p>}
+      </div> : <p role="status">Loading presets…</p>}
     </section>
   );
 }
 
 export function App() {
-  const [live, setLive] = useState(false);
-
   return (
     <>
       <header className="topbar">
@@ -281,17 +266,13 @@ export function App() {
             <span className="brand-mark" aria-hidden="true"><i /><i /><i /></span>
             Net Analyzer
           </div>
-          <div className="mode-picker" role="group" aria-label="Data source">
-            <button type="button" aria-pressed={!live} onClick={() => setLive(false)}>Demo data</button>
-            <button type="button" aria-pressed={live} onClick={() => setLive(true)}>Live runs</button>
-          </div>
         </div>
       </header>
       <main>
         <div className="intro">
           <h1>Compare requests</h1>
         </div>
-        {live ? <LiveComparison /> : <Comparison demo sources={demoSources} targets={demoTargets} />}
+        <LiveComparison />
       </main>
     </>
   );
