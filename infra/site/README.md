@@ -19,39 +19,34 @@ The frontend uses the same origin for `/api` and the static assets. One worker p
 
 ## Deploy
 
-Run from the repository root with Terraform 1.7+, Node.js 22.12+ or a newer supported release, Docker, AWS CLI v2, and credentials for the intended AWS account. Keep the image tag and the state under `infra/site` for future plans.
+Use Terraform 1.7+, Node.js 22.12+ or a newer supported release, Docker, and AWS CLI v2. Sign in to the account that owns the site and run from the checkout with its Terraform state.
 
 ```sh
-tf=infra/site
-export TF_VAR_image_tag="site-$(git rev-parse --short HEAD)-$(date +%s)"
-npm --prefix web ci
-npm --prefix web run build
-terraform -chdir="$tf" init
-
-# Bootstrap the private registry on the first deployment.
-terraform -chdir="$tf" apply -target=aws_ecr_repository.application
-repo=$(terraform -chdir="$tf" output -raw application_repository)
-base="net-analyzer-worker:$TF_VAR_image_tag"
-image="$repo:$TF_VAR_image_tag"
-docker build --platform linux/amd64 -f worker/Dockerfile -t "$base" .
-docker build --platform linux/amd64 --build-arg "WORKER_IMAGE=$base" -t "$image" "$tf"
-aws ecr get-login-password --region us-west-2 |
-  docker login --username AWS --password-stdin "${repo%%/*}"
-docker push "$image"
-
-terraform -chdir="$tf" plan -out=site.tfplan
-terraform -chdir="$tf" apply site.tfplan
-terraform -chdir="$tf" output -raw website_url
+./infra/site/deploy.sh
 ```
 
-To publish a new build, use a new `image_tag`, push the image, and run a full plan and apply. The ECS task definitions use the ECR digest for that tag. Set `budget_email` and `monthly_budget_usd` to enable the optional account-level budget notification. Set `live_runs_enabled=false` to pause new work while visitors can still use the demo. The queue age and DLQ alarms and controller and worker log groups are in CloudWatch.
+The script builds the current checkout, including local source edits, and pushes the backend to the existing private ECR registry with a new immutable tag. Terraform shows the plan and asks for confirmation before applying it. The script prints the website URL and image tag after apply. The ECS task definitions use the ECR digest for that tag.
+
+Set `AWS_PROFILE` to select a named profile. If Terraform is outside `PATH`, set `TERRAFORM_BIN` to its executable path. Keep the printed image tag for subsequent manual Terraform plans.
+
+Set `budget_email` and `monthly_budget_usd` to enable the optional account-level budget notification. Set `live_runs_enabled=false` to pause new work while visitors can still use the demo. The queue age and DLQ alarms and controller and worker log groups are in CloudWatch.
+
+### First deployment
+
+For a new environment, create the registry once and then run the script. For an existing environment, use its original Terraform state.
+
+```sh
+terraform -chdir=infra/site init
+terraform -chdir=infra/site apply -target=aws_ecr_repository.application -var='image_tag=bootstrap'
+./infra/site/deploy.sh
+```
 
 ## Verify the live path
 
 Open the Terraform `website_url`, switch to **Live runs**, and select **Run comparison**. Both runs should move through the queue and show completed results. To check the same path over HTTP, use `curl` and `jq`.
 
 ```sh
-url=$(terraform -chdir="$tf" output -raw website_url)
+url=$(terraform -chdir=infra/site output -raw website_url)
 curl -fsS "$url/" >/dev/null
 curl -fsS "$url/api/sources" | jq -e 'any(.[]; .id == "us-west-2")'
 run=$(curl -fsS "$url/api/runs" -H 'Content-Type: application/json' \
