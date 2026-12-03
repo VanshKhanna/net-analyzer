@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import type { Layer, PresetTarget, RunDetailsResponse, SourceRegion } from "../../contracts/types";
+import type { Layer, RunDetailsResponse, SourceRegion } from "../../contracts/types";
 import { loadPresets, runMeasurement } from "./api";
-import { demoComparisons, demoRuns, demoSources, demoTargets } from "./fixtures";
+import { demoRuns, demoSources, demoTargets } from "./fixtures";
 import { LayerDetails } from "./LayerDetails";
 import { LayerStack } from "./LayerStack";
 import { LayerVisual } from "./LayerVisual";
-import { layerLabels } from "./results";
+import { formatBytes, layerLabels } from "./results";
 import type { SelectedEvent } from "./results";
 import { Slot } from "./Slot";
 import { Timeline } from "./Timeline";
@@ -15,54 +15,109 @@ function findRun(sourceId: string, targetId: string) {
   return demoRuns.find((run) => run.sourceId === sourceId && run.target.kind === "preset" && run.target.id === targetId);
 }
 
-type RunState = RunDetailsResponse | { status: "submitting" } | { status: "failed"; error: { message: string } };
+// One download a region offers. Targets that share `region` are the same place at different sizes.
+export interface TargetOption { id: string; region: string; label: string; sizeBytes: number; sizeLabel: string }
+type TargetPair = readonly [TargetOption, TargetOption];
+
+type RunState =
+  | RunDetailsResponse
+  | { status: "waiting" | "submitting" }
+  | { status: "failed"; error: { message: string } };
 
 function runStatus(run: RunState) {
   switch (run.status) {
+    case "waiting": return "Waiting";
     case "submitting": return "Submitting";
     case "queued": return run.queuePosition ? `Queued · position ${run.queuePosition}` : "Queued";
     case "running": return "Measuring";
     case "done": return "Complete";
-    case "failed": return run.error ? `Failed · ${run.error.message}` : "Failed";
+    case "failed": return "Failed";
   }
 }
 
-// `?layer=transport&compare=2` opens a specific view, so a state can be linked to or screenshotted.
+// A view's status is that of its least finished run, with a failure taking precedence.
+const statusOrder: RunState["status"][] = ["failed", "running", "queued", "submitting", "waiting", "done"];
+function viewStatus(runs: (RunState | undefined)[]) {
+  const run = statusOrder.flatMap((status) => runs.find((run) => run?.status === status) ?? [])[0];
+  return run && runStatus(run);
+}
+
+const targetLabel = (target: TargetOption) => `${target.label} · ${target.sizeLabel}`;
+
+// Two regions are compared at every size they share. One region on both sides compares its sizes instead.
+function comparisonViews(a: TargetOption[], b: TargetOption[]): { label: string; targets: TargetPair }[] {
+  if (a[0].region === b[0].region) {
+    const targets = [a[0], a[a.length - 1]] as const;
+    return [{ label: targets.map((target) => target.sizeLabel).join(" vs "), targets }];
+  }
+  return a.flatMap((targetA) => {
+    const targetB = b.find((target) => target.sizeBytes === targetA.sizeBytes);
+    return targetB ? [{ label: targetA.sizeLabel, targets: [targetA, targetB] as const }] : [];
+  });
+}
+
+// `?layer=transport&size=1` opens a specific view, so a state can be linked to or screenshotted.
 const params = new URLSearchParams(window.location.search);
 const initialLayer = (Object.keys(layerLabels) as Layer[]).find((key) => key === params.get("layer")) ?? "physical";
-const initialComparison = demoComparisons[Number(params.get("compare"))] ?? demoComparisons[0];
+const initialView = Number(params.get("size")) || 0;
 
 function Comparison({ sources, targets, demo = false }: {
   sources: SourceRegion[];
-  targets: Pick<PresetTarget, "id" | "label">[];
+  targets: TargetOption[];
   demo?: boolean;
 }) {
+  const targetsFrom = (source: string) => targets.filter((target) => !demo || findRun(source, target.id))
+    .sort((a, b) => a.sizeBytes - b.sizeBytes);
+  const regionsOf = (available: TargetOption[]) => [...new Map(available.map((target) => [target.region, target])).values()];
+  const defaultRegions = (source: string): readonly [string, string] => {
+    const regions = regionsOf(targetsFrom(source));
+    return [regions[0].region, (regions[1] ?? regions[0]).region];
+  };
+
   const [sourceId, setSourceId] = useState(sources[0].id);
-  const [targetIds, setTargetIds] = useState<readonly [string, string]>(
-    demo ? initialComparison.targets : [targets[0].id, (targets[1] ?? targets[0]).id],
-  );
+  const [regionIds, setRegionIds] = useState(() => defaultRegions(sourceId));
+  const [viewIndex, setViewIndex] = useState(initialView);
   const [layer, setLayer] = useState<Layer>(initialLayer);
   const [selectedEvent, setSelectedEvent] = useState<SelectedEvent | null>(null);
-  const [liveRuns, setLiveRuns] = useState<[RunState | null, RunState | null]>([null, null]);
+  // Live runs by target ID.
+  const [liveRuns, setLiveRuns] = useState<Record<string, RunState>>({});
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => active.current?.abort(), []);
-  const busy = liveRuns.some((run) => run && run.status !== "done" && run.status !== "failed");
-  const availableTargets = demo ? targets.filter((target) => findRun(sourceId, target.id)) : targets;
-  const [liveA, liveB] = liveRuns;
-  const a = demo ? findRun(sourceId, targetIds[0]) : liveA?.status === "done" ? liveA : null;
-  const b = demo ? findRun(sourceId, targetIds[1]) : liveB?.status === "done" ? liveB : null;
-  const labels = targetIds.map((id) => availableTargets.find((target) => target.id === id)?.label ?? id);
+
+  const busy = Object.values(liveRuns).some((run) => run.status !== "done" && run.status !== "failed");
+  const availableTargets = targetsFrom(sourceId);
+  const regions = regionsOf(availableTargets);
+  const [targetsA, targetsB] = regionIds.map((region) => availableTargets.filter((target) => target.region === region));
+  const views = comparisonViews(targetsA, targetsB);
+  const view = views[viewIndex] ?? views[0];
+  const result = (target: TargetOption) => {
+    const run = demo ? findRun(sourceId, target.id) : liveRuns[target.id];
+    return run?.status === "done" ? run : null;
+  };
+  const a = view && result(view.targets[0]);
+  const b = view && result(view.targets[1]);
+  const labels = view ? [targetLabel(view.targets[0]), targetLabel(view.targets[1])] as const : null;
+  const failures = views.flatMap(({ targets }) => (["A", "B"] as const).flatMap((slot, index) => {
+    const run = liveRuns[targets[index].id];
+    // One region on both sides can show the same target in both slots.
+    if (run?.status !== "failed" || (index === 1 && targets[0] === targets[1])) return [];
+    return [{ slot, target: targets[index], message: run.error?.message ?? "The run failed." }];
+  }));
 
   function selectSource(id: string) {
-    const nextTargets = demo ? targets.filter((target) => findRun(id, target.id)) : targets;
     setSourceId(id);
-    selectTargets([nextTargets[0].id, (nextTargets[1] ?? nextTargets[0]).id]);
+    selectRegions(defaultRegions(id));
   }
 
-  function selectTargets(ids: readonly [string, string]) {
-    setTargetIds(ids);
+  function selectRegions(ids: readonly [string, string]) {
+    setRegionIds(ids);
     setSelectedEvent(null);
-    setLiveRuns([null, null]);
+    setLiveRuns({});
+  }
+
+  function selectView(index: number) {
+    setViewIndex(index);
+    setSelectedEvent(null);
   }
 
   function selectLayer(nextLayer: Layer) {
@@ -75,21 +130,26 @@ function Comparison({ sources, targets, demo = false }: {
     const controller = new AbortController();
     active.current = controller;
     const { signal } = controller;
+    const update = (id: string, run: RunState) => {
+      if (!signal.aborted) setLiveRuns((runs) => ({ ...runs, [id]: run }));
+    };
+    // Each view holds one or two distinct targets.
+    const batches = views.map(({ targets }) => [...new Set(targets.map((target) => target.id))]);
     setSelectedEvent(null);
-    setLiveRuns([{ status: "submitting" }, { status: "submitting" }]);
+    setLiveRuns(Object.fromEntries(batches.flat().map((id) => [id, { status: "waiting" }])));
 
-    await Promise.all(targetIds.map(async (id, index) => {
-      function update(run: RunState) {
-        if (!signal.aborted) {
-          setLiveRuns(([a, b]) => index === 0 ? [run, b] : [a, run]);
+    // Smaller downloads go first, so their comparison is readable while the larger ones run.
+    for (const batch of batches) {
+      if (signal.aborted) break;
+      await Promise.all(batch.map(async (id) => {
+        update(id, { status: "submitting" });
+        try {
+          await runMeasurement({ sourceId, target: { kind: "preset", id } }, signal, (run) => update(id, run));
+        } catch (error) {
+          update(id, { status: "failed", error: { message: (error as Error).message } });
         }
-      }
-      try {
-        await runMeasurement({ sourceId, target: { kind: "preset", id } }, signal, update);
-      } catch (error) {
-        update({ status: "failed", error: { message: (error as Error).message } });
-      }
-    }));
+      }));
+    }
     active.current = null;
   }
 
@@ -107,69 +167,63 @@ function Comparison({ sources, targets, demo = false }: {
           </label>
           {(["A", "B"] as const).map((slot, index) => (
             <label key={slot} className="picker">
-              <span className="picker-label"><Slot slot={slot} /> Target</span>
+              <span className="picker-label"><Slot slot={slot} /> Target region</span>
               <select
-                aria-label={`Target ${slot}`}
+                aria-label={`Target region ${slot}`}
                 disabled={busy}
-                value={targetIds[index]}
-                onChange={(event) => selectTargets(
-                  index === 0 ? [event.target.value, targetIds[1]] : [targetIds[0], event.target.value],
+                value={regionIds[index]}
+                onChange={(event) => selectRegions(
+                  index === 0 ? [event.target.value, regionIds[1]] : [regionIds[0], event.target.value],
                 )}
               >
-                {availableTargets.map((target) => <option key={target.id} value={target.id}>{target.label}</option>)}
+                {regions.map(({ region, label }) => (
+                  <option key={region} value={region}>{label === region ? label : `${label} · ${region}`}</option>
+                ))}
               </select>
             </label>
           ))}
         </div>
-        {demo ? <div className="examples" role="group" aria-label="Suggested comparisons">
-          <span className="examples-label">Try</span>
-          {demoComparisons.filter(({ targets }) => targets.every((id) => findRun(sourceId, id))).map(({ label, targets }) => (
-            <button
-              key={label}
-              type="button"
-              aria-pressed={targetIds[0] === targets[0] && targetIds[1] === targets[1]}
-              onClick={() => selectTargets(targets)}
-            >
-              {label}
-            </button>
-          ))}
-        </div> : <div className="live-actions">
-          <button className="run-button" type="button" disabled={busy} onClick={startComparison}>Run comparison</button>
-          <div className="run-statuses" role="status">
-            {(["A", "B"] as const).map((slot, index) => {
-              const run = liveRuns[index];
-              return run && (
-                <span className={run.status === "failed" ? "run-error" : undefined} key={slot}>
-                  <Slot slot={slot} /> {runStatus(run)}
-                </span>
+        <div className="run-row">
+          {!demo && <button className="run-button" type="button" disabled={busy} onClick={startComparison}>
+            Run comparison
+          </button>}
+          <div className="sizes" role="group" aria-label="Download size">
+            <span className="sizes-label">Download size</span>
+            {views.map(({ label, targets }, index) => {
+              const status = viewStatus(targets.map((target) => liveRuns[target.id]));
+              return (
+                <button key={label} type="button" aria-pressed={view === views[index]} onClick={() => selectView(index)}>
+                  {label}{status && <span className="size-status"> · {status}</span>}
+                </button>
               );
             })}
           </div>
+        </div>
+        {!demo && <div className="run-statuses" role="status">
+          {failures.map(({ slot, target, message }) => (
+            <p className="run-error" key={`${slot}-${target.id}`}><Slot slot={slot} /> {targetLabel(target)} failed · {message}</p>
+          ))}
         </div>}
       </section>
 
-      {a && b && (
+      {a && b && labels && (
         <>
           <div className="explorer">
-            <WorldMap runs={[a, b]} labels={[labels[0], labels[1]]} layer={layer} />
+            <WorldMap runs={[a, b]} labels={labels} layer={layer} />
             <LayerStack layer={layer} onSelect={selectLayer} />
           </div>
           <section className="panel layers" aria-labelledby="layers-title">
             <h2 id="layers-title" className={`layer-title stack-${layer}`}>{layerLabels[layer]}</h2>
-            <LayerVisual layer={layer} runs={[a, b]} labels={[labels[0], labels[1]]} />
+            <LayerVisual layer={layer} runs={[a, b]} labels={labels} />
             <LayerDetails
               layer={layer}
               runs={[a, b]}
-              labels={[labels[0], labels[1]]}
+              labels={labels}
               selectedEvent={selectedEvent}
               onSelectEvent={setSelectedEvent}
             />
           </section>
-          <Timeline
-            runs={[a, b]}
-            labels={[labels[0], labels[1]]}
-            selectedEvent={selectedEvent}
-          />
+          <Timeline runs={[a, b]} labels={labels} selectedEvent={selectedEvent} />
         </>
       )}
     </>
@@ -191,7 +245,18 @@ function LiveComparison() {
     return () => controller.abort();
   }, [attempt]);
 
-  if (presets) return <Comparison {...presets} />;
+  if (presets) {
+    return (
+      <Comparison
+        sources={presets.sources}
+        // Registry labels read "Virginia · 50 KB": the place, then the size as the operator names it.
+        targets={presets.targets.map(({ id, label, region, sizeBytes }) => {
+          const [place, size] = label.split(" · ");
+          return { id, region, label: place, sizeBytes, sizeLabel: size ?? formatBytes(sizeBytes) };
+        })}
+      />
+    );
+  }
   return (
     <section className="panel setup" aria-label="Comparison setup">
       {error ? <div className="run-statuses" role="alert">

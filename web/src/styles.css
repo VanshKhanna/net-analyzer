@@ -125,17 +125,18 @@ h1 { font-size: clamp(2.25rem, 5vw, 3.375rem); line-height: 1.11; letter-spacing
 }
 .slot-a { color: var(--blue); background: var(--blue-light); }
 .slot-b { color: var(--teal); background: var(--teal-light); }
-.examples {
+.run-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: .5rem;
+  gap: .75rem 1.25rem;
   margin-top: 1rem;
   padding-top: .875rem;
   border-top: 1px solid #e7edf5;
 }
-.examples-label { color: var(--muted); font-size: .875rem; margin-right: .25rem; }
-.examples button {
+.sizes { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.sizes-label { color: var(--muted); font-size: .875rem; margin-right: .25rem; }
+.sizes button {
   border: 1px solid #d5dfed;
   padding: .375rem .625rem;
   border-radius: .5rem;
@@ -145,12 +146,11 @@ h1 { font-size: clamp(2.25rem, 5vw, 3.375rem); line-height: 1.11; letter-spacing
   line-height: 1.25;
   font-weight: 570;
 }
-.examples button:hover, .examples button[aria-pressed="true"] { background: #eef3ff; color: #243fa3; border-color: #b9caf8; }
+.sizes button:hover, .sizes button[aria-pressed="true"] { background: #eef3ff; color: #243fa3; border-color: #b9caf8; }
+.size-status { font-weight: 450; }
 
-.live-actions, .run-statuses { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; }
-.live-actions { margin-top: 1rem; padding-top: .875rem; border-top: 1px solid #e7edf5; }
-.run-statuses { color: var(--muted); font-size: .875rem; }
-.run-statuses > span { display: inline-flex; align-items: baseline; gap: .375rem; }
+.run-statuses { display: grid; justify-items: start; gap: .375rem; color: var(--muted); font-size: .875rem; }
+.run-statuses:not(:empty) { margin-top: .75rem; }
 .run-error { color: #9d2828; }
 .run-button {
   border: 1px solid transparent;
@@ -389,7 +389,7 @@ tbody th { font-size: .9375rem; font-weight: 620; overflow-wrap: anywhere; }
     padding-inline: .625rem 1.625rem;
     font-size: .9375rem;
   }
-  .examples-label { width: 100%; }
+  .sizes-label { width: 100%; }
   .metrics { grid-template-columns: minmax(0, 1fr); gap: .5rem; }
   .metric-card { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.4fr); gap: .375rem; align-items: center; padding: .625rem .75rem; }
   .metric-heading { flex-direction: column; margin: 0; gap: .25rem; }
