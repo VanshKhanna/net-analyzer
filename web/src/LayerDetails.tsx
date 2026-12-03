@@ -136,12 +136,12 @@ export function LayerDetails({ layer, runs, labels, selectedEvent, onSelectEvent
               <details key={slot}>
                 <summary>Run {slot} TCP rounds</summary>
                 <table aria-label={`Run ${slot} TCP rounds`}>
-                  <thead><tr><th scope="col">Time</th><th scope="col">In flight</th><th scope="col">Delivered</th></tr></thead>
+                  <thead><tr><th scope="col">Time</th><th scope="col">This round</th><th scope="col">Delivered so far</th></tr></thead>
                   <tbody>
-                    {rounds.map((round) => (
+                    {rounds.map((round, roundIndex) => (
                       <tr key={round.index}>
                         <td>{formatDuration(round.t)}</td>
-                        <td>{formatBytes(round.bytesInFlight)}</td>
+                        <td>{formatBytes(round.bytesDelivered - (rounds[roundIndex - 1]?.bytesDelivered ?? 0))}</td>
                         <td>{formatBytes(round.bytesDelivered)}</td>
                       </tr>
                     ))}
