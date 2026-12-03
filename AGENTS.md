@@ -9,3 +9,5 @@ Follow the summary with a **File changes** section. Group paths under **Added**,
 Include a compact diagram whenever it helps explain how the changed pieces fit together. Use plain text so the diagram stays readable in `git log`.
 
 End with **Critical review files**. List the paths reviewers should read first and say what to verify in each.
+
+Always include concise instructions to test e2e.

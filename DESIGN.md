@@ -185,22 +185,25 @@ verify (I/O)  ──▶  capture (I/O)  ──▶  analyze (pure)  ──▶  ex
 | **Timeline builder** | Merges request phases and packet events onto the capture clock. | `timeline` |
 | **Explainer** | Rule-based regime from the run's own numbers; one sentence per layer plus a summary with actual values. Mentions CDN and low-confidence location. | `regime`, `explanations` |
 
-**Gate (do first):** a test container on Fargate running `tcpdump` against a Tokyo endpoint. Confirm capture works (`NET_RAW`) and see what GRO does. If it fails, workers move to ECS on EC2; nothing else changes.
+**Gate (do first):** a test container on Fargate that answers the open infrastructure questions in §7.6. If capture fails, workers move to ECS on EC2; nothing else changes.
 
 ### 5.2 Good-to-have extensions (rough priority)
 
-| # | Extension | Plugs in at | Notes |
-|---|---|---|---|
-| 1 | pcap download | `artifacts.pcapUrl` | Presigned S3 URL; full pcap for presets, headers-only for custom |
-| 2 | TLS decryption (presets) | Analyzer | Show the HTTP request inside the packets |
-| 3 | Repeat runs / variance | `options.repeat` | Median and spread |
-| 4 | Cold vs. warm | `options.warm` | A reused connection skips handshakes |
-| 5 | Hop view | Worker | TCP traceroute (`NET_RAW` is enough) |
-| 6 | More source regions | Regional worker module | One Terraform block each |
-| 7 | X > 1 / on-demand workers | Dispatcher | Worker count, or `OnDemand` dispatcher |
-| 8 | Knobs | `options.knobs` | Congestion-control algorithm, initial window, injected latency/loss; needs `NET_ADMIN` → EC2 workers |
-| 9 | QUIC / HTTP/3 | Capture + analyzer | TCP-vs-QUIC toggle |
-| 10 | Redirect following | Verification | Re-verify every hop, max 3 |
+The first two complete R4 and turn the MVP into the full product.
+
+| # | Extension | Plugs in at | Already in place | Still to build |
+|---|---|---|---|---|
+| 1 | **Custom source regions** | Regional worker module + `sources.json` | Scheduler routes by `sourceId`; `source` in every result | One module block and registry entry per region; source picker |
+| 2 | **Custom target URLs** | `TargetRef { kind: "custom" }` | Contract, verification step, IP pinning, `ResolvedTarget` | Feature flag on; all §2 **custom** controls; §3 GeoIP + CDN detection; URL input + bot challenge in the UI |
+| 3 | pcap download | `artifacts.pcapUrl` | Field in contract | Presigned S3 URL; headers-only for custom |
+| 4 | TLS decryption (presets) | Analyzer | Key log captured | Decrypt and show HTTP inside packets |
+| 5 | Repeat runs / variance | `options.repeat` | `options` reserved | Median and spread |
+| 6 | Cold vs. warm | `options.warm` | `options` reserved | Reused connection skips handshakes |
+| 7 | Hop view | Worker | `NET_RAW` | TCP traceroute |
+| 8 | X > 1 / on-demand workers | Dispatcher | Dispatcher interface; `worker --run-id` | Worker count, or `OnDemand` dispatcher |
+| 9 | Knobs | `options.knobs` | `options` reserved | Per-socket congestion control may work on Fargate (§7.1); initial window and injected latency/loss need `NET_ADMIN` → EC2 workers |
+| 10 | QUIC / HTTP/3 | Capture + analyzer | — | TCP-vs-QUIC toggle |
+| 11 | Redirect following | Verification | Verification step | Re-verify every hop, max 3 |
 
 ---
 
@@ -210,9 +213,9 @@ verify (I/O)  ──▶  capture (I/O)  ──▶  analyze (pure)  ──▶  ex
 
 | Track | Scope | Builds against | Done when |
 |---|---|---|---|
-| **1. Platform** | Controller (API, validator, run store, scheduler, rate limits, kill switch), regional worker module, Terraform (CloudFront, WAF, ALB, ECS, SQS, DynamoDB, S3, ECR, IAM, worker VPC, budget alert) | Contracts; stub worker returning a fixture | Deployed URL: `POST /runs` from either source → stub result through the real queue; blocked targets rejected |
-| **2. UX** | Source and target pickers (preset + custom URL), run/queue/error states, layer stack, linked timeline, **compare view**, measured/inferred and confidence badges | Fixtures, then the live API | All four regimes obvious to a non-expert from fixtures |
-| **3. Measurement** | Gate test, target verification, request capture, packet capture, analyzer, location + physics, timeline, explainer | Contracts; local pcaps | `worker --run-id` produces a valid `RunResult` for presets and a custom URL |
+| **1. Platform** | Controller (API, validator, run store, scheduler, rate limits, kill switch), regional worker module (one instance), Terraform (CloudFront, WAF, ALB, ECS, SQS, DynamoDB, S3 targets, ECR, IAM, worker VPC, budget alert). Owns §7.3–§7.5 | Contracts; stub worker returning a fixture | Deployed URL: `POST /runs` with a preset → stub result through the real queue; `kind: "custom"` rejected while the flag is off |
+| **2. UX** | Scenario picker (presets), run/queue/error states, layer stack, linked timeline, **compare view**, measured/inferred badges. Source picker and URL input designed but hidden behind the flag | Fixtures, then the live API | All four regimes obvious to a non-expert from fixtures |
+| **3. Measurement** | Gate test (§7.6), target verification, request capture, packet capture, analyzer, physics, timeline, explainer. Owns §7.1–§7.2 | Contracts; local pcaps | `worker --run-id` produces a valid `RunResult` for all four presets |
 
 **Shared ownership:** the IP denylist and URL validator live in one shared library, used by the controller (track 1) and the worker (track 3).
 
