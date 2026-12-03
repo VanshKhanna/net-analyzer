@@ -9,5 +9,6 @@ COPY worker/requirements.txt /tmp/worker-requirements.txt
 RUN pip install --no-cache-dir -r /tmp/worker-requirements.txt
 COPY contracts/ contracts/
 COPY worker/*.py worker/
+COPY controller/*.py controller/
 
 ENTRYPOINT ["python", "-m", "worker"]

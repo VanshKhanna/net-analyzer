@@ -1,14 +1,17 @@
-import type { PresetTarget, RunResult, SourceRegion } from "../../contracts/types";
+import type { RunResult, SourceRegion } from "../../contracts/types";
 import farLarge from "../../contracts/fixtures/far-large.json";
 import farSmall from "../../contracts/fixtures/far-small.json";
 import nearLarge from "../../contracts/fixtures/near-large.json";
 import nearSmall from "../../contracts/fixtures/near-small.json";
 import sources from "../../contracts/sources.json";
-import targets from "../../contracts/targets.json";
+import { formatBytes } from "./results";
 
 export const demoSources = sources as SourceRegion[];
-export const demoTargets = targets as PresetTarget[];
 export const demoRuns = [nearSmall, farSmall, nearLarge, farLarge] as RunResult[];
+export const demoTargets = demoRuns.flatMap((run) => run.target.kind === "preset" ? [{
+  id: run.target.id,
+  label: `${run.resolvedTarget.location.city ?? run.target.id} · ${formatBytes(run.layers.application.bytes.value)}`,
+}] : []);
 
 export const demoComparisons = [
   { label: "Distance at 4 KB", targets: [nearSmall.target.id, farSmall.target.id] },

@@ -5,3 +5,5 @@
 !worker/*.py
 !worker/Dockerfile
 !worker/requirements.txt
+!controller/
+!controller/*.py

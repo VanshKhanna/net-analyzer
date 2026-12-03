@@ -5,20 +5,7 @@ import signal
 import sys
 from pathlib import Path
 
-from .common import CONTRACTS, RunFailure, read_json
-
-
-def registry_entry(path: Path, item_id: str, kind: str) -> dict:
-    entries = read_json(path)
-    if not isinstance(entries, list) or not all(isinstance(entry, dict) for entry in entries):
-        raise ValueError(f"{path} must contain a JSON array of {kind} presets.")
-    matches = [entry for entry in entries if entry.get("id") == item_id]
-    if not matches:
-        available = ", ".join(str(entry.get("id")) for entry in entries)
-        raise ValueError(f"Unknown {kind} ID {item_id!r}. Available IDs: {available}.")
-    if len(matches) > 1:
-        raise ValueError(f"{path} contains multiple entries for {kind} ID {item_id!r}.")
-    return matches[0]
+from .common import CONTRACTS, RunFailure, registry_entry
 
 
 def interrupt_on_termination(_signum, _frame) -> None:
