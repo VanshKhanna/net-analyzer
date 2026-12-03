@@ -1,0 +1,8 @@
+[
+  {
+    "id": "us-west-2",
+    "label": "Oregon",
+    "region": "us-west-2",
+    "location": { "lat": 45.84, "lon": -119.7, "city": "Boardman", "country": "US", "source": "registry", "confidence": "high" }
+  }
+]

@@ -1,0 +1,234 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Net Analyzer RunResult",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "runId", "sourceId", "target", "status", "createdAt", "source",
+    "resolvedTarget", "layers", "timeline", "regime", "explanations", "artifacts"
+  ],
+  "properties": {
+    "runId": { "type": "string" },
+    "sourceId": { "type": "string" },
+    "target": { "$ref": "#/$defs/targetRef" },
+    "status": { "const": "done" },
+    "createdAt": { "$ref": "#/$defs/timestamp" },
+    "startedAt": { "$ref": "#/$defs/timestamp" },
+    "finishedAt": { "$ref": "#/$defs/timestamp" },
+    "source": { "$ref": "#/$defs/sourceRegion" },
+    "resolvedTarget": { "$ref": "#/$defs/resolvedTarget" },
+    "layers": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["application", "transport", "network", "physical"],
+      "properties": {
+        "application": { "$ref": "#/$defs/application" },
+        "transport": { "$ref": "#/$defs/transport" },
+        "network": { "$ref": "#/$defs/network" },
+        "physical": { "$ref": "#/$defs/physical" }
+      }
+    },
+    "timeline": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/timelineEvent" }
+    },
+    "regime": { "enum": ["baseline", "latency", "bandwidth", "window"] },
+    "explanations": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/explanation" }
+    },
+    "artifacts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pcapUrl": { "$ref": "#/$defs/url" }
+      }
+    }
+  },
+  "$defs": {
+    "layer": { "enum": ["application", "transport", "network", "physical"] },
+    "timestamp": { "type": "string", "format": "date-time" },
+    "url": { "type": "string", "format": "uri" },
+    "nonnegativeNumber": { "type": "number", "minimum": 0 },
+    "nonnegativeInteger": { "type": "integer", "minimum": 0 },
+    "metric": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "unit", "source"],
+      "properties": {
+        "value": { "$ref": "#/$defs/nonnegativeNumber" },
+        "unit": { "enum": ["ms", "bytes", "count", "pct", "km", "bps"] },
+        "source": { "enum": ["measured", "inferred"] },
+        "note": { "type": "string" }
+      }
+    },
+    "nullableMetric": {
+      "anyOf": [{ "$ref": "#/$defs/metric" }, { "type": "null" }]
+    },
+    "location": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lat", "lon", "source", "confidence"],
+      "properties": {
+        "lat": { "type": "number", "minimum": -90, "maximum": 90 },
+        "lon": { "type": "number", "minimum": -180, "maximum": 180 },
+        "city": { "type": "string" },
+        "country": { "type": "string" },
+        "source": { "enum": ["registry", "geoip"] },
+        "confidence": { "enum": ["high", "low"] }
+      }
+    },
+    "sourceRegion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "label", "region", "location"],
+      "properties": {
+        "id": { "type": "string" },
+        "label": { "type": "string" },
+        "region": { "type": "string" },
+        "location": { "$ref": "#/$defs/location" }
+      }
+    },
+    "targetRef": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "id"],
+          "properties": {
+            "kind": { "const": "preset" },
+            "id": { "type": "string" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "url"],
+          "properties": {
+            "kind": { "const": "custom" },
+            "url": { "$ref": "#/$defs/url" }
+          }
+        }
+      ]
+    },
+    "resolvedTarget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "url", "host", "ip", "port", "location"],
+      "properties": {
+        "kind": { "enum": ["preset", "custom"] },
+        "id": { "type": "string" },
+        "url": { "$ref": "#/$defs/url" },
+        "host": { "type": "string" },
+        "ip": {
+          "type": "string",
+          "anyOf": [{ "format": "ipv4" }, { "format": "ipv6" }]
+        },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "location": { "$ref": "#/$defs/location" },
+        "cdn": { "type": "string" },
+        "sizeBytes": { "$ref": "#/$defs/nonnegativeInteger" }
+      }
+    },
+    "application": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["httpVersion", "status", "tlsVersion", "bytes", "phases"],
+      "properties": {
+        "httpVersion": { "type": "string" },
+        "status": { "type": "integer", "minimum": 100, "maximum": 599 },
+        "tlsVersion": { "type": ["string", "null"] },
+        "bytes": { "$ref": "#/$defs/metric" },
+        "phases": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["dns", "tcpConnect", "tlsHandshake", "serverWait", "transfer", "total"],
+          "properties": {
+            "dns": { "$ref": "#/$defs/metric" },
+            "tcpConnect": { "$ref": "#/$defs/metric" },
+            "tlsHandshake": { "$ref": "#/$defs/nullableMetric" },
+            "serverWait": { "$ref": "#/$defs/metric" },
+            "transfer": { "$ref": "#/$defs/metric" },
+            "total": { "$ref": "#/$defs/metric" }
+          }
+        }
+      }
+    },
+    "transport": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["handshake", "rtt", "mss", "windowScale", "segments", "retransmits", "rounds"],
+      "properties": {
+        "handshake": { "$ref": "#/$defs/nullableMetric" },
+        "rtt": { "$ref": "#/$defs/nullableMetric" },
+        "mss": { "$ref": "#/$defs/nullableMetric" },
+        "windowScale": { "$ref": "#/$defs/nullableMetric" },
+        "segments": { "$ref": "#/$defs/nullableMetric" },
+        "retransmits": { "$ref": "#/$defs/nullableMetric" },
+        "rounds": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["index", "t", "bytesInFlight", "bytesDelivered"],
+            "properties": {
+              "index": { "$ref": "#/$defs/nonnegativeInteger" },
+              "t": { "$ref": "#/$defs/nonnegativeNumber" },
+              "bytesInFlight": { "$ref": "#/$defs/nonnegativeInteger" },
+              "bytesDelivered": { "$ref": "#/$defs/nonnegativeInteger" }
+            }
+          }
+        }
+      }
+    },
+    "network": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["packetsSent", "packetsReceived", "headerOverheadPct", "ttl", "inferredHops", "groMerged"],
+      "properties": {
+        "packetsSent": { "$ref": "#/$defs/nullableMetric" },
+        "packetsReceived": { "$ref": "#/$defs/nullableMetric" },
+        "headerOverheadPct": { "$ref": "#/$defs/nullableMetric" },
+        "ttl": { "$ref": "#/$defs/nullableMetric" },
+        "inferredHops": { "$ref": "#/$defs/nullableMetric" },
+        "groMerged": { "type": "boolean" }
+      }
+    },
+    "physical": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["distanceKm", "minRtt", "measuredRtt", "pctOfPhysics", "serialization"],
+      "properties": {
+        "distanceKm": { "$ref": "#/$defs/metric" },
+        "minRtt": { "$ref": "#/$defs/metric" },
+        "measuredRtt": { "$ref": "#/$defs/nullableMetric" },
+        "pctOfPhysics": { "$ref": "#/$defs/nullableMetric" },
+        "serialization": { "$ref": "#/$defs/nullableMetric" }
+      }
+    },
+    "timelineEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["t", "layer", "kind", "label"],
+      "properties": {
+        "t": { "$ref": "#/$defs/nonnegativeNumber" },
+        "dur": { "$ref": "#/$defs/nonnegativeNumber" },
+        "layer": { "$ref": "#/$defs/layer" },
+        "kind": { "type": "string" },
+        "label": { "type": "string" },
+        "detail": { "type": "object" }
+      }
+    },
+    "explanation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["layer", "text"],
+      "properties": {
+        "layer": {
+          "anyOf": [{ "$ref": "#/$defs/layer" }, { "const": "summary" }]
+        },
+        "text": { "type": "string" }
+      }
+    }
+  }
+}
