@@ -95,10 +95,10 @@ Principles: **validate twice** (controller and worker), **enforce at the network
 
 | Threat | Controls |
 |---|---|
-| **SSRF** (custom): reaching internal or cloud-metadata addresses | Only `http`/`https`, ports 80/443. Resolve DNS ourselves; block loopback, private (RFC 1918), link-local `169.254.0.0/16` (EC2 metadata and the ECS task-metadata endpoint), CGNAT `100.64.0.0/10`, multicast, reserved, IPv6 ULA/link-local, IPv4-mapped IPv6. **Connect to the IP that was checked** (defeats DNS rebinding). No redirects in MVP. Workers run in a dedicated VPC with no peering and egress only to 80/443; VPC endpoints for SQS/DynamoDB/S3. |
+| **SSRF** (custom): reaching internal or cloud-metadata addresses | Only `http`/`https`, ports 80/443. Resolve DNS ourselves; block loopback, private (RFC 1918), link-local `169.254.0.0/16` (EC2 metadata and the ECS task-metadata endpoint), CGNAT `100.64.0.0/10`, multicast, reserved, IPv6 ULA/link-local, IPv4-mapped IPv6. **Connect to the IP that was checked** (defeats DNS rebinding). No redirects in MVP. Workers run in a dedicated VPC with no peering and egress only to 80/443; gateway endpoints for DynamoDB/S3 (§7.3). |
 | **Open proxy / content laundering** (custom) | Bodies are streamed and discarded, never stored or returned. Response headers are reduced to names and sizes. Custom-target pcaps are **headers only** (`tcpdump -s 128`); no TLS key log for custom targets. |
 | **Traffic generation against a victim** (custom) | Per-target-host limit across all users (e.g. N runs/minute), per-client limit, small global capacity, fixed worker counts with no autoscaling. Requests send an identifying `User-Agent` with a contact URL. |
-| **Cost exhaustion** | Max download size (e.g. 50 MB), max run time (e.g. 30 s), max pcap size, queue cap (`429` when full). AWS budget alert plus a **kill switch** that turns off live runs; the site falls back to fixtures. |
+| **Cost exhaustion** | Design cap of **10 MiB (10,485,760 bytes)** per live download, max run time (e.g. 30 s), max pcap size, queue cap (`429` when full). AWS budget alert plus a **kill switch** that turns off live runs. The site falls back to fixtures. |
 | **Bots / scripted abuse** | MVP: WAF rate-based rules at the edge. Custom: bot challenge (WAF CAPTCHA or Turnstile) on `POST /api/runs` for custom targets. Presets don't need it. Optional: custom targets require an access code (useful for review: the code goes in the submission email). |
 | **Privilege escalation from a worker** | Worker IAM role can only write to its own table rows and S3 prefix and read its queue. No `NET_ADMIN`. No secrets in the container. |
 | **Web basics** | HTTPS only, same-origin API, strict CSP, server-side validation of every input, no secrets in the frontend. |
@@ -149,9 +149,9 @@ Comparison is client-side: fetch two `RunResult`s and diff them.
 
 ### 4.3 Seeds and fixtures
 
-The MVP source is `us-west-2`. Live presets use the direct regional HTTPS endpoints from the AWS Global Accelerator Speed Comparison Tool. Each region offers a 50 KB download (51,200 bytes) and a 5 MB download (5,120,000 bytes). The connections terminate at regional Application Load Balancers in `us-east-1` and `ap-northeast-1`. [AWS Speed Comparison Tool documentation](https://docs.aws.amazon.com/global-accelerator/latest/dg/introduction-speed-comparison-tool.html)
+The MVP sends live requests from `us-west-2` to regional HTTPS presets in `us-east-1` and `ap-northeast-1`. Each region offers 51,200-byte and 5,120,000-byte downloads, both within the 10 MiB design cap. See the [target registry](contracts/targets.json).
 
-Each file in `contracts/fixtures/` contains one synthetic `RunResult`. The UX should identify these runs as demo data. The fixtures model 4 KB and 25 MB transfers.
+Each file in `contracts/fixtures/` contains one synthetic `RunResult`. The UX should identify these runs as demo data. The sizes below are modeled values for the demo and do not generate live traffic.
 
 | Fixture | Source → target | Regime |
 |---|---|---|
@@ -219,21 +219,88 @@ The first two complete R4 and turn the MVP into the full product.
 
 **Shared ownership:** the IP denylist and URL validator live in one shared library, used by the controller (track 1) and the worker (track 3).
 
-**Integration:** swap the stub worker for track 3, regenerate fixtures from real runs, check the UI against live results, run an abuse test (internal IPs, metadata address, DNS rebinding, oversized file, rate limits).
+**Integration:** swap the stub worker for track 3, regenerate fixtures from real runs, check the UI against live results, test rate limits and the kill switch. The full abuse test (internal IPs, metadata address, DNS rebinding, oversized file) is a release gate for custom targets.
 
-## 7. Risks
+## 7. Infrastructure concerns (AWS / Fargate)
+
+Status key: **Verify** = answered by the gate test (§7.6) · **Decided** = design choice made · **Accept** = known limitation, disclosed in the UI or docs.
+
+### 7.1 Packet capture and kernel access
+
+| Concern | Impact | Mitigation | Status |
+|---|---|---|---|
+| **Capture permission.** Fargate's default capabilities include `NET_RAW` (enough for tcpdump), but the only capability you can *add* is `SYS_PTRACE`. Public reports disagree on whether in-task capture works. | No capture → no transport/network layers. | Gate test. Run tcpdump as root in the worker container only; drop all other capabilities. Fallback: ECS on EC2 workers. | Verify |
+| **No `NET_ADMIN`.** Can't run `ethtool`, `tc`, or `ip route` changes. | Can't turn off packet offloads, inject latency/loss, or set the initial window per route. | Offloads: see next row. Loss/latency and initial-window knobs → EC2 executor (extension 9). | Accept |
+| **Offloads (GRO).** The kernel merges incoming segments before tcpdump sees them. | Captures show 64 KB "packets" that never crossed the wire; packet counts and per-round data are wrong if taken at face value. | Detect (captured length > MSS), reconstruct segment counts from sequence numbers, set `groMerged`, explain in the UI. | Verify extent; mitigation Decided |
+| **Kernel is AWS-managed.** Kernel version and default congestion control (likely CUBIC) are not ours and can change with platform updates. | Results drift over time without an obvious cause. | Record kernel version, congestion-control algorithm, platform version, task size and bandwidth ceiling in every result: add an `environment` object to `RunResult` in `contracts/types.ts` and the schema. Pin the Fargate platform version. | Decided |
+| **Per-socket congestion control.** Linux allows choosing the algorithm per socket (`TCP_CONGESTION`) without `NET_ADMIN`, limited to allowed algorithms; BBR needs the kernel module present. | Opportunity: a CUBIC-vs-BBR knob may work on Fargate. | Check allowed algorithms in the gate test. | Verify |
+
+### 7.2 Measurement validity
+
+| Concern | Impact | Mitigation | Status |
+|---|---|---|---|
+| **TCP metrics cache on a warm worker.** Linux remembers RTT and slow-start threshold per destination across connections. A long-running worker would make every run after the first "warm." | Breaks R2: slow start looks different on run 2 than run 1. | Set `net.ipv4.tcp_no_metrics_save=1` through task-definition `systemControls` (Fargate accepts namespaced `net.*` sysctls on platform 1.4.0+). Confirm across back-to-back runs. Fallback: on-demand worker per run. | Verify |
+| **DNS caching outside our control.** The VPC resolver (Route 53 Resolver) caches answers; there is no local cache in the container. | DNS time shows a cached lookup, not a full resolution. | Label DNS time as "VPC resolver, possibly cached." Optional: query an external resolver directly for a cold lookup. | Accept |
+| **Task network bandwidth is undocumented** and varies with task size, possibly with burst behavior. | A large download may be limited by our task, not the route, and look like a network lesson. | Fix worker size (≥1 vCPU / 2 GB). Calibrate with a same-region S3 download; record the ceiling. Flag runs that hit it. | Verify |
+| **Shared AWS hosts.** Fargate tasks run on AWS-managed hosts next to other customers. | Some noise between runs we can't remove. | Isolation covers our own runs only. Show timestamps; repeat runs (extension 5) show the spread. | Accept |
+| **Egress through AWS IP space.** Targets see an AWS IP. | Some targets rate-limit or respond differently to cloud IPs. | Presets are AWS endpoints, so no issue in the MVP. Matters for custom targets. | Accept |
+| **NAT in the path.** A NAT gateway adds a hop, its own bandwidth limits and cost. | Distorts hop count and throughput. | Worker in a public subnet with a public IP; no NAT. | Decided |
+
+### 7.3 Networking and edge
+
+| Concern | Impact | Mitigation | Status |
+|---|---|---|---|
+| **HTTPS without a custom domain.** A load balancer needs a certificate for HTTPS. | Browser blocks calls from an HTTPS page to an HTTP API. | CloudFront in front of the ALB (HTTPS on `*.cloudfront.net`); web and API on one origin. | Decided |
+| **WAF bypass.** If the ALB is publicly reachable, attackers can skip CloudFront and WAF. | Rate limits don't apply. | ALB security group allows only the CloudFront origin-facing prefix list; require a secret origin header. | Decided |
+| **Worker egress.** Must reach targets and AWS APIs, nothing else. | A loose rule widens the impact of any bug. | Security group: egress 443/80 only. Free gateway endpoints for S3 and DynamoDB. SQS over public HTTPS (interface endpoints cost per hour per AZ). | Decided |
+| **Metadata endpoints.** Fargate exposes task metadata and credentials at `169.254.170.2`. | SSRF target once custom URLs exist. | Covered by the §2 denylist and IP pinning. | Decided |
+
+### 7.4 Reliability and lifecycle
+
+| Concern | Impact | Mitigation | Status |
+|---|---|---|---|
+| **Task retirement.** AWS replaces Fargate tasks for platform maintenance. | A run in progress is lost. | Worker handles `SIGTERM`: stops claiming, marks the current run `failed: INTERNAL`. ECS restarts the service. | Decided |
+| **SQS redelivery.** A message reappears if the worker dies before deleting it. | A run could execute twice or get stuck. | Visibility timeout > max run time + analysis (e.g. 120 s). On redelivery, mark the run `failed` instead of rerunning. Max receive count 1 + dead-letter queue. | Decided |
+| **Worker health.** The worker has no HTTP endpoint (it pulls jobs). | ALB health checks don't apply. | Container health check command (heartbeat file); alarm when the queue is non-empty but nothing runs. | Decided |
+| **Cold start (on-demand mode).** Image pull + network interface attachment take tens of seconds. | Slow first result in `OnDemand` mode. | Not in the MVP (warm worker). Later: slim image, ECR in the same region, SOCI lazy loading. | Accept (MVP) |
+
+### 7.5 Deployment, cost and quotas
+
+| Concern | Impact | Mitigation | Status |
+|---|---|---|---|
+| **CPU architecture mismatch.** Apple Silicon builds ARM images; Fargate defaults to x86. | Task fails to start. | Build `--platform linux/amd64`, or set the task to ARM64 (cheaper). Pick one and pin it. | Decided |
+| **Image must exist before the service.** Terraform creates the ECS service before any image is pushed. | First `apply` fails or loops. | Two-step deploy: ECR + push, then services; or a placeholder image tag. | Decided |
+| **Terraform state across regions.** Multiple providers and later regions. | Drift, lost state. | Remote state in S3 with locking; one provider alias per region; regional worker module. | Decided |
+| **Always-on cost.** Controller + worker tasks, ALB per hour, public IPv4 addresses, WAF (per rule + requests), CloudFront, cross-region S3 transfer for downloads. | Ongoing bill through the review period. | One region in MVP, small tasks, no NAT, budget alert, kill switch. | Decided |
+| **Fargate quotas.** New accounts have low vCPU quotas per region; `RunTask` has API rate limits. | Blocks scaling and on-demand mode. | Fine for the MVP (2 tasks). Request increases before extension 8. | Accept (MVP) |
+| **Log volume.** CloudWatch costs and the risk of logging content. | Cost; privacy. | Log run metadata only, never bodies or packet payloads; short retention. | Decided |
+
+### 7.6 Gate test checklist
+
+A one-off Fargate task in `us-west-2`, same task definition and size as the real worker:
+
+1. `tcpdump` captures packets to and from the Tokyo endpoint.
+2. GRO: are captured TCP segments larger than the MSS? How often?
+3. `systemControls: net.ipv4.tcp_no_metrics_save=1` is accepted, and two back-to-back runs to the same target show identical slow-start behavior.
+4. Bandwidth ceiling: download a 10 MiB same-region S3 object and record throughput.
+5. Record kernel version, default and allowed congestion-control algorithms.
+
+If 1 fails → EC2 workers. If 3 fails → on-demand worker per run, or EC2. The rest adjust the analyzer and the UI copy.
+
+## 8. Risks
 
 | Risk | Mitigation |
 |---|---|
-| Capture blocked on Fargate | Gate test first; fall back to EC2 workers |
+| Capture blocked on Fargate | Gate test first (§7.6); fall back to EC2 workers |
+| Warm worker carries TCP state between runs | `tcp_no_metrics_save` via `systemControls`; verify in the gate; fall back to on-demand workers |
 | GRO shows 64 KB "packets" | Detect and reconstruct; `groMerged` flag for the UI |
-| SSRF bypass via a validator bug | Network-layer enforcement in the worker VPC + double validation + abuse tests |
-| Abuse or cost spike after launch | Edge rate limits, per-target limits, caps, budget alert, kill switch, fixtures fallback |
-| Always-on worker cost per region | MVP keeps 2 regions on small tasks; on-demand mode later |
-| Task bandwidth cap looks like the network | Worker ≥1 vCPU / 2 GB; check near-large against expectations |
-| Misleading results for CDN targets | Detect and label; explainer says what the distance really means |
+| SSRF bypass via a validator bug (custom) | Network-layer enforcement in the worker VPC + double validation + abuse tests before the flag is turned on |
+| Abuse or cost spike after launch | Edge rate limits, queue cap, size/time caps, budget alert, kill switch, fixtures fallback |
+| Always-on worker cost per region | MVP runs one region; on-demand mode for extra regions later |
+| Task bandwidth cap looks like the network | Worker ≥1 vCPU / 2 GB; calibrate and record the ceiling (§7.2) |
+| Misleading results for CDN targets (custom) | Detect and label; explainer says what the distance really means |
 
-## 8. Repo layout
+## 9. Repo layout
 
 ```
 net-analyzer/
