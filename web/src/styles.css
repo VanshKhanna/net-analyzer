@@ -513,9 +513,7 @@ tbody th { font-size: .9375rem; font-weight: 620; overflow-wrap: anywhere; }
 .transport h3 { font-size: 1.0625rem; line-height: 1.3; letter-spacing: -.015em; }
 .transport .visual-rows { margin-top: .875rem; }
 .transport svg { display: block; width: 100%; height: auto; overflow: visible; }
-.visual-lede { max-width: 46rem; margin-top: .375rem; color: var(--muted); font-size: .9375rem; line-height: 1.5; }
 .visual-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; }
-.visual-facts strong { color: var(--ink); font-weight: 650; }
 
 .ladder { max-width: 27rem; }
 .ladder-a { --run: var(--run-a); }
@@ -542,15 +540,13 @@ tbody th { font-size: .9375rem; font-weight: 620; overflow-wrap: anywhere; }
 .round-early { fill-opacity: .4; }
 .round-value { fill: var(--ink); font: 600 11px var(--mono); }
 .round-growth { fill: var(--muted); font: 11px var(--mono); }
-.round-doubled { fill: var(--run); font-weight: 700; }
 
 .progress-chart { max-width: 46rem; margin-top: .75rem; }
-.key-numbers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; margin-top: .75rem; }
+.key-numbers { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: .75rem; margin-top: .75rem; }
 .key-numbers > div { padding: .75rem .875rem; border: 1px solid var(--line); border-radius: .625rem; }
 .key-numbers dt { font-size: .9375rem; font-weight: 650; }
 .key-values { display: flex; flex-wrap: wrap; gap: .25rem 1rem; margin-top: .375rem; font: 650 .9375rem var(--mono); }
 .key-values > span { display: inline-flex; align-items: center; gap: .375rem; }
-.key-meaning { margin-top: .5rem; color: var(--muted); font-size: .875rem; line-height: 1.5; }
 .chart-grid { stroke: #e5eaf3; stroke-width: 1; }
 .chart-tick { fill: var(--muted); font: 12px var(--mono); }
 .flight-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
@@ -575,6 +571,6 @@ tbody th { font-size: .9375rem; font-weight: 620; overflow-wrap: anywhere; }
 }
 
 @media (max-width: 42rem) {
-  .visual-rows, .key-numbers { grid-template-columns: minmax(0, 1fr); }
+  .visual-rows { grid-template-columns: minmax(0, 1fr); }
   .map-label { font-size: .8125rem; }
 }

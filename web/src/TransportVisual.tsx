@@ -56,11 +56,8 @@ function Ladder({ run, slot, timeEnd }: { run: RunResult; slot: RunSlot; timeEnd
   const marker = `arrow-${slot}`;
   const dns = eventOf(run, "DNS");
   const start = exchanges[0].start;
-  const last = exchanges[exchanges.length - 1];
-  const end = last.end ?? last.start;
 
   return (
-    <>
       <svg className={`ladder ladder-${slot.toLowerCase()}`} viewBox={`0 0 ${ladder.width} ${ladder.height}`} role="img" aria-label={
         `Run ${slot} message sequence. ${exchanges.map(({ out, back, start, end }) =>
           `${out} sent at ${formatDuration(start)}${back && end !== undefined ? `, ${back} received at ${formatDuration(end)}` : ""}`).join(". ")}.`
@@ -110,11 +107,6 @@ function Ladder({ run, slot, timeEnd }: { run: RunResult; slot: RunSlot; timeEnd
         })}
         <text className="ladder-time" x={ladder.client - 8} y={y(start) + 4} textAnchor="end">{formatDuration(Math.round(start))}</text>
       </svg>
-      <p className="visual-facts">
-        <strong>{decimal.format((end - start) / rtt)} round trips</strong> of {formatDuration(Math.round(rtt))} from
-        the SYN to the first byte, before any of the download arrives.
-      </p>
-    </>
   );
 }
 
@@ -140,13 +132,6 @@ function compactBytes(bytes: number) {
   return bytes >= 1_000 ? `${Math.round(bytes / 1_000)}K` : "<1K";
 }
 
-// How many times in a row, from the first round, the delivery at least roughly doubled.
-function doublings(rounds: Round[]) {
-  let count = 0;
-  while (count + 1 < rounds.length && rounds[count].bytes > 0 && rounds[count + 1].bytes / rounds[count].bytes >= 1.6) count += 1;
-  return count;
-}
-
 const bars = { width: 340, height: 200, left: 6, top: 22, bottom: 44, shown: 10 };
 
 function SlowStart({ rounds, slot, bytesEnd, columns }: { rounds: Round[]; slot: RunSlot; bytesEnd: number; columns: number }) {
@@ -154,10 +139,8 @@ function SlowStart({ rounds, slot, bytesEnd, columns }: { rounds: Round[]; slot:
   const step = (bars.width - 2 * bars.left) / columns;
   const plotHeight = bars.height - bars.top - bars.bottom;
   const baseline = bars.top + plotHeight;
-  const doubled = doublings(shown);
 
   return (
-    <>
       <svg className={`rounds-chart rounds-${slot.toLowerCase()}`} viewBox={`0 0 ${bars.width} ${bars.height}`} role="img" aria-label={
         `Run ${slot}, data delivered in each of the first ${shown.length} round trips: ${shown.map((round) => formatBytes(round.bytes)).join(", ")}.`
       }>
@@ -174,7 +157,7 @@ function SlowStart({ rounds, slot, bytesEnd, columns }: { rounds: Round[]; slot:
               <text className="round-value" x={centre} y={baseline - height - 5} textAnchor="middle">{compactBytes(round.bytes)}</text>
               <text className="chart-tick" x={centre} y={baseline + 15} textAnchor="middle">{round.number}</text>
               {previous && previous.bytes > 0 && (
-                <text className={doubled >= 2 && index <= doubled ? "round-growth round-doubled" : "round-growth"} x={centre} y={baseline + 32} textAnchor="middle">
+                <text className="round-growth" x={centre} y={baseline + 32} textAnchor="middle">
                   ×{decimal.format(round.bytes / previous.bytes)}
                 </text>
               )}
@@ -182,14 +165,6 @@ function SlowStart({ rounds, slot, bytesEnd, columns }: { rounds: Round[]; slot:
           );
         })}
       </svg>
-      <p className="visual-facts">
-        {doubled >= 2 ? <>
-          <strong>Roughly doubled {doubled} times in a row</strong>, from {formatBytes(shown[0].bytes)} to {formatBytes(shown[doubled].bytes)} per
-          round trip. That is slow start.
-          {shown.length > doubled + 1 && " Then the doubling stopped: the sender had met a limit, such as a lost packet or the capacity of the path."}
-        </> : "This capture shows no clear run of doubling."}
-      </p>
-    </>
   );
 }
 
@@ -261,42 +236,16 @@ function Progress({ series, axis }: { series: Round[][]; axis: Axis }) {
 
 function KeyNumbers({ runs }: { runs: TransportVisualProps["runs"] }) {
   const [a, b] = runs.map((run) => run.layers.transport);
-  const shared = (pick: (transport: RunResult["layers"]["transport"]) => Metric | null) => {
-    const [first, second] = [pick(a), pick(b)];
-    return first && second && first.value === second.value ? first.value : null;
-  };
-  const mss = shared((transport) => transport.mss);
-  const scale = shared((transport) => transport.windowScale);
-  const facts: { term: string; values: (Metric | null)[]; meaning: string }[] = [
-    {
-      term: "Round-trip time (RTT)",
-      values: [a.rtt, b.rtt],
-      meaning: "How long a packet takes to reach the server and for its reply to come back, measured from the SYN to the "
-        + "SYN-ACK. The TCP handshake costs one, and so does every step TCP takes to speed up.",
-    },
-    {
-      term: "Maximum segment size (MSS)",
-      values: [a.mss, b.mss],
-      meaning: "The most data one TCP segment may carry, agreed in the handshake."
-        + (mss === 1460 ? " 1,460 is a 1,500-byte Ethernet frame minus 20 bytes of IP header and 20 bytes of TCP header." : ""),
-    },
-    {
-      term: "Window scale",
-      values: [a.windowScale, b.windowScale],
-      meaning: "TCP's window field is 16 bits, so on its own it cannot offer more than 65,535 bytes. The client asked to "
-        + "multiply it by a power of two."
-        + (scale !== null ? ` A scale of ${scale} multiplies it by ${whole.format(2 ** scale)}, up to ${formatBytes(65_535 * 2 ** scale)}.` : ""),
-    },
-    {
-      term: "TCP segments",
-      values: [a.segments, b.segments],
-      meaning: "Segments observed in both directions. The download alone needs about its size divided by the MSS.",
-    },
+  const facts: { term: string; values: (Metric | null)[] }[] = [
+    { term: "Round-trip time (RTT)", values: [a.rtt, b.rtt] },
+    { term: "Maximum segment size (MSS)", values: [a.mss, b.mss] },
+    { term: "Window scale", values: [a.windowScale, b.windowScale] },
+    { term: "TCP segments", values: [a.segments, b.segments] },
   ];
 
   return (
     <dl className="key-numbers">
-      {facts.map(({ term, values, meaning }) => (
+      {facts.map(({ term, values }) => (
         <div key={term}>
           <dt>{term}</dt>
           <dd className="key-values">
@@ -309,7 +258,6 @@ function KeyNumbers({ runs }: { runs: TransportVisualProps["runs"] }) {
               </span>
             ))}
           </dd>
-          <dd className="key-meaning">{meaning}</dd>
         </div>
       ))}
     </dl>
@@ -327,11 +275,8 @@ export function TransportVisual({ runs, labels }: TransportVisualProps) {
   return (
     <div className="transport">
       <section>
-        <h3>Before the first byte, every step is a round trip</h3>
-        <p className="visual-lede">
-          Time runs downward, on the same scale for both runs. Each message waits for a reply, so the same steps take
-          longer to the farther server. TCP's own messages are in colour. TLS and HTTP, which ride on top, are grey.
-        </p>
+        <h3>Message sequence to the first byte</h3>
+        <p className="visual-facts">Time runs downward on one scale. TCP messages are in colour, TLS and HTTP in grey.</p>
         <div className="visual-rows">
           {runs.map((run, index) => (
             <div key={slots[index]}>
@@ -343,12 +288,8 @@ export function TransportVisual({ runs, labels }: TransportVisualProps) {
       </section>
 
       {columns > 0 && <section>
-        <h3>Slow start: data delivered in each round trip</h3>
-        <p className="visual-lede">
-          TCP does not know how fast the path is, so it starts small and sends more each time a round trip succeeds.
-          Each bar is what the server got through in one round trip, which is how its congestion window looks from the
-          receiving end. The number under a bar is its growth over the bar before.
-        </p>
+        <h3>Data delivered in each round trip</h3>
+        <p className="visual-facts">Under each bar: growth over the bar before.</p>
         <div className="visual-rows">
           {series.map((rounds, index) => (
             <div key={slots[index]}>
@@ -360,23 +301,18 @@ export function TransportVisual({ runs, labels }: TransportVisualProps) {
           ))}
         </div>
         {series.some((rounds) => rounds.slice(0, columns).some((round) => round.beforeResponse)) && (
-          <p className="visual-facts">Paler bars arrived before the response began. They carry the server's TLS handshake.</p>
+          <p className="visual-facts">Paler bars arrived before the response began.</p>
         )}
       </section>}
 
       {series.some((rounds) => rounds.length > columns) && <section>
         <div className="visual-heading">
-          <h3>The whole download</h3>
+          <h3>Data delivered over the whole download</h3>
           <div className="sizes" role="group" aria-label="Horizontal axis">
             <button type="button" aria-pressed={axis === "time"} onClick={() => setAxis("time")}>By time</button>
             <button type="button" aria-pressed={axis === "rounds"} onClick={() => setAxis("rounds")}>By round trip</button>
           </div>
         </div>
-        <p className="visual-lede">
-          {axis === "time"
-            ? "Data delivered so far against the clock. A steeper line is a faster download, and the gap between the two lines is the time the farther run loses."
-            : "Data delivered so far against the number of round trips used. A run that needs more round trips is getting less through in each one, and each of its round trips also takes longer."}
-        </p>
         <Progress series={series} axis={axis} />
         <ul className="visual-legend" aria-label="Runs">
           {labels.map((label, index) => (
