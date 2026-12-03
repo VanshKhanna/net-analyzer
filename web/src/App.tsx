@@ -2,46 +2,27 @@ import { useState } from "react";
 import type { Layer } from "../../contracts/types";
 import { demoComparisons, demoRuns, demoSources, demoTargets } from "./fixtures";
 import { LayerDetails } from "./LayerDetails";
-import { comparisonInsight, firstByte, formatDuration, layerLabels } from "./results";
+import { LayerStack } from "./LayerStack";
+import { LayerVisual } from "./LayerVisual";
+import { layerLabels } from "./results";
 import type { SelectedEvent } from "./results";
 import { Slot } from "./Slot";
 import { Timeline } from "./Timeline";
+import { WorldMap } from "./WorldMap";
 
 function findRun(sourceId: string, targetId: string) {
   return demoRuns.find((run) => run.sourceId === sourceId && run.target.kind === "preset" && run.target.id === targetId);
 }
 
-function MetricCard({ label, a, b }: { label: string; a: number | null; b: number | null }) {
-  const difference = a === null || b === null ? null : b - a;
-  return (
-    <div className="metric-card">
-      <div className="metric-heading">
-        <h2>{label}</h2>
-        {difference !== null && (
-          <span className="delta" title="Run B minus run A">
-            <span className="sr-only">Run B minus run A: </span>
-            {difference > 0 ? "+" : difference < 0 ? "−" : ""}{formatDuration(Math.abs(difference))}
-          </span>
-        )}
-      </div>
-      <dl className="metric-values">
-        <div>
-          <dt><Slot slot="A" /></dt>
-          <dd>{a === null ? "Unavailable" : formatDuration(a)}</dd>
-        </div>
-        <div>
-          <dt><Slot slot="B" /></dt>
-          <dd>{b === null ? "Unavailable" : formatDuration(b)}</dd>
-        </div>
-      </dl>
-    </div>
-  );
-}
+// `?layer=transport&compare=2` opens a specific view, so a state can be linked to or screenshotted.
+const params = new URLSearchParams(window.location.search);
+const initialLayer = (Object.keys(layerLabels) as Layer[]).find((key) => key === params.get("layer")) ?? "physical";
+const initialComparison = demoComparisons[Number(params.get("compare"))] ?? demoComparisons[0];
 
 export function App() {
   const [sourceId, setSourceId] = useState(demoSources[0].id);
-  const [targetIds, setTargetIds] = useState<readonly [string, string]>(demoComparisons[0].targets);
-  const [layer, setLayer] = useState<Layer>("application");
+  const [targetIds, setTargetIds] = useState<readonly [string, string]>(initialComparison.targets);
+  const [layer, setLayer] = useState<Layer>(initialLayer);
   const [selectedEvent, setSelectedEvent] = useState<SelectedEvent | null>(null);
   const availableTargets = demoTargets.filter((target) => findRun(sourceId, target.id));
   const a = findRun(sourceId, targetIds[0]);
@@ -80,13 +61,12 @@ export function App() {
       <main>
         <div className="intro">
           <h1>Compare requests</h1>
-          <p>See how distance and payload size affect an HTTP request.</p>
         </div>
 
         <section className="panel setup" aria-label="Comparison setup">
           <div className="pickers">
             <label className="picker">
-              <span className="picker-label">Source region</span>
+              <span className="picker-label">Source</span>
               <select value={sourceId} onChange={(event) => selectSource(event.target.value)}>
                 {demoSources.filter((source) => demoRuns.some((run) => run.sourceId === source.id)).map((source) => (
                   <option key={source.id} value={source.id}>{source.label} · {source.region}</option>
@@ -109,7 +89,7 @@ export function App() {
             ))}
           </div>
           <div className="examples" role="group" aria-label="Suggested comparisons">
-            <span className="examples-label">Try a comparison</span>
+            <span className="examples-label">Try</span>
             {demoComparisons.filter(({ targets }) => targets.every((id) => findRun(sourceId, id))).map(({ label, targets }) => (
               <button
                 key={label}
@@ -125,30 +105,14 @@ export function App() {
 
         {a && b && (
           <>
-            <section className="metrics" aria-label="Key timing metrics">
-              <MetricCard label="Total time" a={a.layers.application.phases.total.value} b={b.layers.application.phases.total.value} />
-              <MetricCard label="Time to first byte" a={firstByte(a)} b={firstByte(b)} />
-              <MetricCard label="Round-trip time" a={a.layers.transport.rtt?.value ?? null} b={b.layers.transport.rtt?.value ?? null} />
-            </section>
-
-            <Timeline
-              runs={[a, b]}
-              labels={[labels[0], labels[1]]}
-              insight={comparisonInsight(a, b)}
-              selectedEvent={selectedEvent}
-            />
+            <div className="explorer">
+              <WorldMap runs={[a, b]} labels={[labels[0], labels[1]]} layer={layer} />
+              <LayerStack layer={layer} onSelect={selectLayer} />
+            </div>
 
             <section className="panel layers" aria-labelledby="layers-title">
-              <div className="section-heading">
-                <h2 id="layers-title">Inspect the layers</h2>
-              </div>
-              <div className="layer-tabs" role="group" aria-label="Network layer">
-                {(Object.keys(layerLabels) as Layer[]).map((key) => (
-                  <button key={key} type="button" aria-pressed={key === layer} onClick={() => selectLayer(key)}>
-                    {layerLabels[key]}
-                  </button>
-                ))}
-              </div>
+              <h2 id="layers-title" className={`layer-title stack-${layer}`}>{layerLabels[layer]}</h2>
+              <LayerVisual layer={layer} runs={[a, b]} labels={[labels[0], labels[1]]} />
               <LayerDetails
                 layer={layer}
                 runs={[a, b]}
@@ -157,6 +121,12 @@ export function App() {
                 onSelectEvent={setSelectedEvent}
               />
             </section>
+
+            <Timeline
+              runs={[a, b]}
+              labels={[labels[0], labels[1]]}
+              selectedEvent={selectedEvent}
+            />
           </>
         )}
       </main>
