@@ -35,18 +35,6 @@ Each existing tool answers part of the question. None follows one real request a
 
 The combination is the point. Simulators teach the model but hide how the real internet departs from it, which was Doug Terry's point. Wireshark and ThousandEyes show the real internet, but leave the student to connect a TCP window or a round trip to the time they waited. Net Analyzer makes that connection for them on live data, and puts two runs side by side so the cause shows up in what changes.
 
-## The approach
-
-The lesson is a causal chain. Distance sets a floor on the round-trip time (RTT). DNS and the TCP and TLS handshakes each pay that RTT before the first byte arrives, and a large download pays it again for every round of TCP slow start.
-
-So the core interaction is a **comparison**. Two destinations sit side by side, each measured at a small (50 KB) and a large (10 MiB) size, with the same four layers (physical, network, transport, application) on a shared timeline. A small download is almost all round trips. A large one is limited by how quickly TCP ramps up its sending rate. Students learn by seeing what changes between the two.
-
-## What's non-obvious
-
-- **It's live, not simulated.** Each run is a real request with `tcpdump` running beside it. RTT and delivery rounds are measured from the packets, not estimated.
-- **Measured and inferred values are labeled.** Every metric is tagged `measured` or `inferred`. The physical layer is modeled from the great-circle distance and the speed-of-light minimum RTT. The UI says so, and shows the measured RTT as a percentage of that physical limit.
-- **The tool is honest about its instrument.** The cloud kernel merges packets (GRO) before capture. Without correction, the capture would show 64 KB "packets" that never crossed the wire. The analyzer detects merged packets, reconstructs segment counts from sequence numbers, and marks those counts as inferred.
-
 # User journey and requirements
 
 **User journey:** a computer science student who is new to the OSI layers picks where a request starts and two places it goes. The tool runs a live request to each and shows, side by side, exactly what happened at each layer. In the full version the source and targets can be any region and any URL; the MVP offers fixed presets (see [MVP](#mvp)).
@@ -68,21 +56,10 @@ The goal of the MVP was to set up an architecture that could be easily extended 
 
 # Architecture
 
-```text
-Browser -> CloudFront (access gate + WAF) -> private S3 frontend
-                                          -> /api/* -> private ALB -> controller
-                                                                      | DynamoDB run state
-                                                                      v
-                                                                 SQS FIFO + DLQ
-                                                                      |
-                                                                      v
-                                                          Fargate worker in its own VPC
-                                                          (tcpdump + request -> analyze)
-                                                                      |
-                                                             private S3 run artifacts
-```
+The frontend (`web/`) is a TypeScript and React app, served as static files through CloudFront. The backend is Python: a controller (`controller/`) that serves the API and admits runs, and a worker (`worker/`) on Fargate that captures and analyzes each request with `tcpdump`, `pycurl` and `dpkt`. The two sides meet only at the API and job types in [`contracts/`](contracts/). The infrastructure is Terraform (`infra/`).
 
-For each run, the worker resolves the target, starts `tcpdump`, makes the request, and stops the capture. It then analyzes the packets into a `RunResult`, checks it against the JSON schema in `contracts/`, and writes it to DynamoDB. The browser polls the controller until the result is ready.
+- **Run it locally:** [`worker/README.md`](worker/README.md) runs a full live comparison on your machine with Docker and the Vite dev server.
+- **Deploy it:** [`infra/site/README.md`](infra/site/README.md) covers the AWS stack, reviewer codes and checking the live site.
 
 # Trade-offs
 
@@ -92,7 +69,7 @@ Each row names the option I didn't take and what the choice cost. How the MVP ex
 
 | Decision | Alternative | Why | Cost |
 |---|---|---|---|
-| **Live packet capture** | Pre-recorded measurements on a static site | Real packets are the point. RTT and delivery rounds are measured from the capture, not estimated, and a student can't wave them away as a model. | The riskiest part of the build: capture on Fargate was unproven. Let an agent w/ AWS access iterate on the goal. |
+| **Live packet capture** | Pre-recorded measurements on a static site | Real packets are the point. RTT and delivery rounds are measured from the capture, not estimated, and a student can't wave them away as a model. | The riskiest part of the build: capture on Fargate was unproven. |
 | **AWS Fargate workers** | Lambda behind a Function URL | Lambda has no raw sockets, so no packet capture, and API Gateway cuts requests off at about 29 seconds. | AWS Fargate comes with a lot more infra than is necessary for such a simple prototype. |
 | **Header-only, capped captures** (160 bytes per packet) | Keep full packets | Headers are all the analysis needs, captures stay small, and response content is never stored. | No decrypted HTTP inside the packets. |
 | **Four layers: physical, network, transport, application** | Seven OSI cards | Real requests run on TCP/IP. Sessions and presentation have no layer of their own (the TCP connection and TLS do that work), so seven cards would show three that are empty or invented. | Students have to map four cards onto the seven layers they learned: the data link layer sits in the network card, and TLS in the application card. |
@@ -111,27 +88,31 @@ Each row names the option I didn't take and what the choice cost. How the MVP ex
 | **Fixed source and targets:** Oregon to Virginia and Tokyo | Any source region, any URL | **Teaching:** distance is the only thing that changes between the two runs. **Security:** the tool can't be pointed at internal or cloud-metadata addresses (SSRF), used as a proxy, or aimed at someone else's site. | Scoped to meet the 2 hr time limit. |
 | **AWS's regional speed-test endpoints as targets** | My own storage bucket or server in each region | Known regions, served directly from the region with no CDN to hide the distance, and nothing to deploy or maintain. | They're run by AWS for another purpose. If they change or go down during the review, live runs fail. |
 | **Two sizes: 50 KB and 10 MiB** | One size, or a range of sizes | The small download is almost all round trips. The large one runs long enough for TCP's ramp-up to show in the capture. | Every comparison is four downloads, so a student waits longer for the full result. |
-| **Reviewer codes checked at the edge** | An open site with a bot challenge | A small, known audience is the safest way to launch. A CloudFront Function checks every request against code digests, so requests without a code never reach the API. Codes are issued and revoked with `infra/site/demo_token.py` (require AWS account access). | Anyone outside the approved list needs a code. |
+| **Reviewer codes checked at the edge** | An open site with a bot challenge | A small, known audience is the safest way to launch. A CloudFront Function checks every request against code digests, so requests without a code never reach the API. Codes are issued and revoked with `infra/site/demo_token.py` (require AWS account access). | Only those with the access code can use the tool for now. |
 | **Adding Platform Guardrails** | Spend the time on the learning experience and add guardrails with custom targets | This is the base the full product needs. The goal was the create a product backend that can be extended and iterated on. | Time that didn't go into the UI and explanations, against a 1–2 hour target. |
-| **No demo mode** | Sample runs as a labeled fallback when live runs are unavailable | One path through the UI, and no doubt about whether a result is real. Also removed to keep scope of testing before submission small and ensure a higher quality bar. | A bet on uptime: if live runs are paused or an endpoint is down, a reviewer sees nothing. |
+| **No demo mode w/ Sample Data** | Sample runs as a labeled fallback when live runs are unavailable | One path through the UI, and no doubt about whether a result is real. Also removed to keep scope of testing before submission small and ensure a higher quality bar. | A bet on uptime: if live runs are paused or an endpoint is down, a reviewer sees nothing. |
 
 # With more time
 
-In priority order. The first three undo the MVP's cuts and complete the full design.
+In priority order. Item 0 comes first; items 1–3 undo the MVP's cuts and complete the full design.
 
+0. **Design and UX iteration.** I built a thorough backend first to collect as much data per run as possible, planning to iterate on the UX next. The UX still needs polish and more rounds of iteration.
 1. **Custom source regions** and a source picker in the UI.
 2. **Custom target URLs.** The contracts already accept them, and the API rejects them for now.
 3. **Concurrency:** more workers, or a fresh container per run, so many users can run at once without sharing a network interface.
 4. **Repeat runs and variance:** medians and spread instead of a single sample.
 5. **Cold vs. warm connections, and congestion control:** show what connection reuse saves, and compare CUBIC with BBR. Some of these need EC2 workers.
-6. **pcap download and a hop view (TCP traceroute).** A pcap download lets a student open the same capture in Wireshark, so the guided view becomes a bridge to the tool they'll use after the course rather than a replacement for it. A hop view lists the routers along the path and the round-trip time to each, which makes the network layer concrete: each router decrements the TTL, the path isn't the straight line the physical model assumes, and the hop where most of the delay appears (often the ocean crossing to Tokyo) shows where distance turns into latency. TCP traceroute only needs `NET_RAW`, which Fargate already grants.
+6. **pcap download and a hop view (TCP traceroute).** A pcap download opens in Wireshark, bridging students to the tool they'll use next. A hop view shows each router and its RTT, which makes the network layer concrete: the TTL counting down, a path that isn't a straight line, and where distance turns into delay (often the ocean crossing).
+7. **A simpler, cheaper platform on EC2.** EC2 costs less than Fargate for always-on work and has fewer restrictions. A network namespace per run would isolate TCP state but not the network card's bandwidth, so keep one run per instance or plenty of bandwidth headroom. The cost: patching and replacing instances myself.
+8. **Code Review:** // todo: Do a deeper code review
+9. **Monitoring/Security/Ops**: // todo: add
 
 # How I used AI and time spent
 
-**Time spent:** about 4–5 hours of active work including documentation, not counting breaks:
+**Time spent:** about 4–5 hours of active work including documentation, across 2 core sessions, not counting breaks:
 
 - **Ideation and research:** about 1 hour.
-- **Documentation:** about 1–2 hours.
+- **Documentation/Cleanup:** about 1–2 hours.
 - **Core build:** 2–3 hours, spread across several sessions (see the commit history).
 
 **How I used AI:**
@@ -143,5 +124,5 @@ In priority order. The first three undo the MVP's cuts and complete the full des
    - **Measurement:** the capture gate, packet capture and analysis (`infra/capture-gate/`, `worker/`).
    - **Infrastructure:** Terraform for the CloudFront edge, WAF and reviewer-code gate, the private ALB, the ECS services, the SQS queue, the DynamoDB table and the buckets, plus the regional worker module that adds a source region (`infra/site/`, `infra/modules/worker_region/`).
 3. **A local working copy first.** Before deploying to AWS, I had a local Docker version: the worker image (Python, `pycurl` and `tcpdump`) captures a live request on a laptop and replays the analysis with networking turned off, and a local controller serves the same API to the Vite dev server ([`worker/README.md`](worker/README.md)). Agents could run a full comparison end to end and check each result against the schema in seconds, so they iterated toward a goal locally instead of waiting on cloud deploys. The cloud stack came after, once the local loop worked.
-4. **Parallel worktrees.** I use my worktree manager, [wtui](https://github.com/VanshKhanna/wtui), to create a git worktree per task and run agents in them at the same time (branches such as `vansh/controller`, `vansh/backend-implementation`, `vansh/ux-implementation` and `vansh/security-analysis`). Once the design was ready, I'd start tasks, work on something else, run personal chores, and come back to review. Running tasks in parallel is what kept the build well under 2 hours of hands-on time.
+4. **Parallel worktrees.** I use my worktree manager, [wtui](https://github.com/VanshKhanna/wtui), to create a git worktree per task and run agents in them at the same time (branches such as `vansh/controller`, `vansh/backend-implementation`, `vansh/ux-implementation` and `vansh/security-analysis`). Once the design was ready, I'd start tasks, work on something else, run personal chores, and come back to review. Running tasks in parallel is what kept the build around ~2 hours of hands-on time.
 5. **A different model for each job.** I used Codex to write code, because I know it from previous jobs and already had a paid plan. I used Claude for design and polish (see the UX pull requests), because it's generally much better at both.
