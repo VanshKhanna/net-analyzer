@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Layer, RunDetailsResponse, SourceRegion } from "../../contracts/types";
 import { loadPresets, runMeasurement } from "./api";
+import { ApplicationVisual } from "./ApplicationVisual";
 import { LayerDetails } from "./LayerDetails";
 import { LayerStack } from "./LayerStack";
 import { LayerVisual } from "./LayerVisual";
@@ -201,7 +202,9 @@ function Comparison({ sources, targets }: { sources: SourceRegion[]; targets: Ta
           </div>
           <section className="panel layers" aria-labelledby="layers-title">
             <h2 id="layers-title" className={`layer-title stack-${layer}`}>{layerLabels[layer]}</h2>
-            <LayerVisual layer={layer} runs={[a, b]} labels={labels} />
+            {layer === "application"
+              ? <ApplicationVisual runs={[a, b]} labels={labels} selectedEvent={selectedEvent} />
+              : <LayerVisual layer={layer} runs={[a, b]} labels={labels} />}
             <LayerDetails
               layer={layer}
               runs={[a, b]}
@@ -210,7 +213,7 @@ function Comparison({ sources, targets }: { sources: SourceRegion[]; targets: Ta
               onSelectEvent={setSelectedEvent}
             />
           </section>
-          <Timeline runs={[a, b]} labels={labels} selectedEvent={selectedEvent} />
+          {layer !== "application" && <Timeline runs={[a, b]} labels={labels} selectedEvent={selectedEvent} />}
         </>
       )}
     </>

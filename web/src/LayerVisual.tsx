@@ -1,11 +1,11 @@
 import type { Layer, RunResult } from "../../contracts/types";
-import { firstByte, formatDuration, formatMetric, phaseDefinitions, roundTrip } from "./results";
+import { formatDuration, formatMetric, roundTrip } from "./results";
 import type { RunSlot } from "./results";
 import { Slot } from "./Slot";
 import { TransportVisual } from "./TransportVisual";
 
 interface LayerVisualProps {
-  layer: Layer;
+  layer: Exclude<Layer, "application">;
   runs: readonly [RunResult, RunResult];
   labels: readonly [string, string];
 }
@@ -78,44 +78,10 @@ function NetworkVisual({ runs, labels }: Omit<LayerVisualProps, "layer">) {
   );
 }
 
-function ApplicationVisual({ runs, labels }: Omit<LayerVisualProps, "layer">) {
-  return (
-    <div className="visual-rows">
-      {runs.map((run, index) => {
-        const { phases } = run.layers.application;
-        const steps = phaseDefinitions.filter(({ key }) => key !== "transfer" && phases[key] !== null);
-        return (
-          <div className="visual-row" key={slots[index]}>
-            <div className="visual-row-label"><Slot slot={slots[index]} /> {labels[index]}</div>
-            <p className="sum">
-              {steps.map(({ key, label }, step) => (
-                <span key={key} className="sum-term">
-                  {step > 0 && <span className="sum-operator" aria-hidden="true">+</span>}
-                  <span className={`swatch phase-${key}`} aria-hidden="true" />
-                  {label} <strong>{formatDuration(phases[key]!.value)}</strong>
-                </span>
-              ))}
-              <span className="sum-term">
-                <span className="sum-operator" aria-hidden="true">=</span>
-                <strong>{formatDuration(firstByte(run))}</strong> first byte
-              </span>
-            </p>
-            <p className="visual-facts">
-              {formatMetric(run.layers.application.bytes)} body {formatDuration(phases.transfer.value)}
-              {" "}· total {formatDuration(phases.total.value)}
-            </p>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
 export function LayerVisual({ layer, runs, labels }: LayerVisualProps) {
   switch (layer) {
     case "physical": return <PhysicalVisual runs={runs} labels={labels} />;
     case "network": return <NetworkVisual runs={runs} labels={labels} />;
     case "transport": return <TransportVisual runs={runs} labels={labels} />;
-    case "application": return <ApplicationVisual runs={runs} labels={labels} />;
   }
 }
