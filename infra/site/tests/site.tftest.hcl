@@ -36,6 +36,16 @@ run "website_routes_to_one_queued_worker" {
   }
 
   assert {
+    condition = alltrue([
+      for behavior in concat(aws_cloudfront_distribution.site.default_cache_behavior, aws_cloudfront_distribution.site.ordered_cache_behavior) :
+      behavior.viewer_protocol_policy == "https-only" &&
+      length(behavior.function_association) == 1 &&
+      alltrue([for association in behavior.function_association : association.event_type == "viewer-request"])
+    ])
+    error_message = "Each cache behavior should require HTTPS and run the gate on viewer requests."
+  }
+
+  assert {
     condition = (
       aws_sqs_queue.runs.fifo_queue && aws_sqs_queue.dead_letter.fifo_queue &&
       aws_ecs_service.worker.desired_count == 1 && aws_ecs_service.worker.deployment_maximum_percent == 100

@@ -95,6 +95,14 @@ resource "aws_cloudfront_origin_request_policy" "api" {
 resource "aws_cloudfront_response_headers_policy" "security" {
   name = "${var.name}-security"
 
+  custom_headers_config {
+    items {
+      header   = "Cache-Control"
+      value    = "private, no-store"
+      override = true
+    }
+  }
+
   security_headers_config {
     content_security_policy {
       content_security_policy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
@@ -268,34 +276,49 @@ resource "aws_cloudfront_distribution" "site" {
 
   default_cache_behavior {
     target_origin_id           = "web"
-    viewer_protocol_policy     = "redirect-to-https"
+    viewer_protocol_policy     = "https-only"
     allowed_methods            = ["GET", "HEAD"]
     cached_methods             = ["GET", "HEAD"]
     cache_policy_id            = data.aws_cloudfront_cache_policy.disabled.id
     response_headers_policy_id = aws_cloudfront_response_headers_policy.security.id
     compress                   = true
+
+    function_association {
+      event_type   = "viewer-request"
+      function_arn = aws_cloudfront_function.demo_gate.arn
+    }
   }
 
   ordered_cache_behavior {
     path_pattern               = "/api/*"
     target_origin_id           = "api"
-    viewer_protocol_policy     = "redirect-to-https"
+    viewer_protocol_policy     = "https-only"
     allowed_methods            = ["DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT"]
     cached_methods             = ["GET", "HEAD"]
     cache_policy_id            = data.aws_cloudfront_cache_policy.disabled.id
     origin_request_policy_id   = aws_cloudfront_origin_request_policy.api.id
     response_headers_policy_id = aws_cloudfront_response_headers_policy.security.id
+
+    function_association {
+      event_type   = "viewer-request"
+      function_arn = aws_cloudfront_function.demo_gate.arn
+    }
   }
 
   ordered_cache_behavior {
     path_pattern               = "/assets/*"
     target_origin_id           = "web"
-    viewer_protocol_policy     = "redirect-to-https"
+    viewer_protocol_policy     = "https-only"
     allowed_methods            = ["GET", "HEAD"]
     cached_methods             = ["GET", "HEAD"]
     cache_policy_id            = data.aws_cloudfront_cache_policy.assets.id
     response_headers_policy_id = aws_cloudfront_response_headers_policy.security.id
     compress                   = true
+
+    function_association {
+      event_type   = "viewer-request"
+      function_arn = aws_cloudfront_function.demo_gate.arn
+    }
   }
 
   restrictions {
