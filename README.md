@@ -8,16 +8,18 @@ Existing tools each cover part of this. Wireshark shows real packets but is buil
 
 # Motivation
 
-In 2018 I got to sit next to Doug Terry (of eventual consistency) when he joined AWS DynamoDB to build features like transactions and global tables. He was building a prototype to demo multi-leader global tables on top of DynamoDB. At the same time, many of us were spending hours wrapping our heads around TLA+ to model complicated states, like partition splits, in DynamoDB. He'd joke that he was always at odds with contemporaries like Leslie Lamport on formal verification, and that he trusted prototypes more because the real internet was far from perfect.
+In 2018 I got to sit next to Doug Terry, known for his work on eventual consistency, after he joined Amazon DynamoDB to work on features like transactions and global tables. He was building a prototype to demo multi-leader global tables. At the same time, many of us were spending hours learning TLA+ to model tricky states such as partition splits. He'd joke that, unlike contemporaries such as Leslie Lamport, he trusted prototypes more than formal verification, because the real internet is far from perfect.
 
-He was right. Over the next year we saw outages largely caused by how the theoretical layers interacted with the physical ones. For example:
+He was right. In my 5 years at AWS, several outages came from the physical world breaking the assumptions of the layers above it:
 
-- An outage in Mexico was caused by cartels digging up fiber cable, assuming it was copper they could sell.
-- Multiple Availability Zones in the Narita data center were different floors of the same building because of space constraints in Tokyo.
+- In Mexico, cartels dug up fiber-optic cable, thinking it was copper they could sell.
+- In Tokyo, space was so tight that multiple Availability Zones in the Narita data center were on different floors of the same building.
 
-As the theoretical side of computer science becomes easier to learn, the layers where software meets the real world still leave a lot of room to build intuition, especially for new students. When I looked for tools that explain this intuition, especially the OSI network model, I found tools that either simulated network traffic or showed behavior only at the application layer. Real network requests look very different at each layer, and no single tool showed a full X-ray of the journey. When that information is available, it's in a packet analyzer like Wireshark, which has a steep learning curve and isn't aimed at first-time networking students.
+Not every surprise was physical. The well-known 2017 Amazon S3 outage started with a single mistyped command ([source](https://phys.org/news/2017-03-fat-finger-typo-amazon-big.html)). Real systems fail in ways their models leave out.
 
-This motivated me to build a network analyzer for college students thinking critically about computer networks for the first time. The idea is to let a user pick any two endpoints, capture the live packets, and analyze the behavior at each layer.
+The theory of computer science keeps getting easier to learn, but intuition for where software meets the physical world still mostly comes from experience, and students rarely get the chance to build it. When I looked for tools that teach the OSI model on real traffic, I found simulators, tools that only time the application layer, and packet analyzers like Wireshark, which show everything but are built for experts. None followed one real request through every layer for a beginner.
+
+So I built Net Analyzer for students taking their first networking course: pick two endpoints, capture a live request to each, and see what happens at every layer.
 
 ## Why it's original
 
@@ -45,7 +47,11 @@ So the core interaction is a **comparison**. Two destinations sit side by side, 
 - **Measured and inferred values are labeled.** Every metric is tagged `measured` or `inferred`. The physical layer is modeled from the great-circle distance and the speed-of-light minimum RTT. The UI says so, and shows the measured RTT as a percentage of that physical limit.
 - **The tool is honest about its instrument.** The cloud kernel merges packets (GRO) before capture. Without correction, the capture would show 64 KB "packets" that never crossed the wire. The analyzer detects merged packets, reconstructs segment counts from sequence numbers, and marks those counts as inferred.
 
-# Requirements
+# User journey and requirements
+
+**User journey:** a computer science student who is new to the OSI layers picks where a request starts and two places it goes. The tool runs a live request to each and shows, side by side, exactly what happened at each layer. In the full version the source and targets can be any region and any URL; the MVP offers fixed presets (see [MVP](#mvp)).
+
+The full version has three requirements:
 
 1. **Across-layers view:** each request is shown at every layer, so a student can follow cause and effect from distance up to the response time.
 2. **Custom endpoints:** users can enter custom source and target endpoints and see the live packet capture for different request sizes.
@@ -53,12 +59,12 @@ So the core interaction is a **comparison**. Two destinations sit side by side, 
 
 # MVP
 
-The goal of the MVP was to set up an architecture that could be easily extended to build the full tool. Accordingly, the MVP was scoped to include:
+The goal of the MVP was to set up an architecture that could be easily extended to build the full tool described in [User journey and requirements](#user-journey-and-requirements). Accordingly, the MVP was scoped down to include:
 
 1. **Live data capture:** users still see results from a live capture instead of simulated or saved data.
-2. **Limited endpoints:** custom endpoints require a more thorough security analysis to prevent abuse (see [With more time](#with-more-time)). For the prototype, I limited the options to one source (Oregon), two targets (Virginia, Tokyo) and two response sizes (50 KB, 10 MiB). These combinations still illustrate different behavior at each network layer while keeping the application secure for now.
+2. **Limited endpoints:** custom endpoints require a more thorough security analysis to prevent abuse. For the prototype, I limited the options to one source (Oregon), two targets (Virginia, Tokyo) and two response sizes (50 KB, 10 MiB). These combinations still illustrate different behavior at each network layer while keeping the application secure for now.
 3. **Gated entry:** recent progress in model development and the general trend in cybersecurity have me more anxious than usual. While the scope of the tool is already heavily constrained, I am further restricting access to a select set of users with reviewer access codes. This is usually my approach to safety and security: when in doubt, constrain access but go ahead with the launch. Finding and fixing vulnerabilities is a long-tail problem and always takes longer than planned.
-4. **One comparison at a time:** the final version should let many users run measurements at once. For the prototype, the controller admits one comparison at a time, and a single worker runs its measurements one after another from an SQS queue, so runs never share bandwidth or connection state. Other visitors are told the service is busy until it finishes.
+4. **One measurement at a time:** the final version should let many users run measurements at once. For the prototype, a single worker runs measurements one after another from an SQS queue, so runs never share bandwidth or CPU. The controller admits up to 4 runs (one comparison's worth) and tells further visitors the queue is full until a run finishes.
 
 # Architecture
 
