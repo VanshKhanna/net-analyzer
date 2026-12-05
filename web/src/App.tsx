@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Layer, RunDetailsResponse, SourceRegion } from "../../contracts/types";
 import { loadPresets, runMeasurement } from "./api";
+import { ApplicationVisual } from "./ApplicationVisual";
 import { LayerDetails } from "./LayerDetails";
 import { LayerStack } from "./LayerStack";
 import { LayerVisual } from "./LayerVisual";
@@ -201,7 +202,9 @@ function Comparison({ sources, targets }: { sources: SourceRegion[]; targets: Ta
           </div>
           <section className="panel layers" aria-labelledby="layers-title">
             <h2 id="layers-title" className={`layer-title stack-${layer}`}>{layerLabels[layer]}</h2>
-            <LayerVisual layer={layer} runs={[a, b]} labels={labels} />
+            {layer === "application"
+              ? <ApplicationVisual runs={[a, b]} labels={labels} selectedEvent={selectedEvent} />
+              : <LayerVisual layer={layer} runs={[a, b]} labels={labels} />}
             <LayerDetails
               layer={layer}
               runs={[a, b]}
@@ -210,7 +213,7 @@ function Comparison({ sources, targets }: { sources: SourceRegion[]; targets: Ta
               onSelectEvent={setSelectedEvent}
             />
           </section>
-          <Timeline runs={[a, b]} labels={labels} selectedEvent={selectedEvent} />
+          {layer !== "application" && <Timeline runs={[a, b]} labels={labels} selectedEvent={selectedEvent} />}
         </>
       )}
     </>
@@ -271,16 +274,9 @@ export function App() {
       <main>
         <div className="intro">
           <h1>Watch a request cross the layers</h1>
-          <p>Your networks course teaches the layers as a diagram. Here you can watch them work on a real request.</p>
           <p>
-            Pick a source and two destinations, one near and one far. We send a live HTTPS download to each, capture
-            every packet, and show where the time went at each layer: the distance the signal has to cover, the packets
-            on the wire, the TCP handshake and window growth, and the HTTP exchange on top.
-          </p>
-          <p>
-            Each run repeats at a small and a large size, because they are slow for different reasons. A small download
-            is nearly all round trips: DNS, the TCP and TLS handshakes, then the request. A large one is limited by how
-            quickly TCP ramps up its sending rate.
+            Choose two different destinations and select <strong>Run comparison</strong>. The app makes four HTTPS
+            requests, downloading a small and a large file from each destination.
           </p>
         </div>
         <LiveComparison />

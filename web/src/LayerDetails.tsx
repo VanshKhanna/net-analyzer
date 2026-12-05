@@ -134,12 +134,20 @@ export function LayerDetails({ layer, runs, labels, selectedEvent, onSelectEvent
             const slot = index === 0 ? "A" : "B";
             return (
               <details key={slot}>
-                <summary>Run {slot} TCP rounds</summary>
-                <table aria-label={`Run ${slot} TCP rounds`}>
-                  <thead><tr><th scope="col">Time</th><th scope="col">This round</th><th scope="col">Delivered so far</th></tr></thead>
+                <summary>Run {slot} acknowledgment intervals</summary>
+                <table aria-label={`Run ${slot} acknowledgment intervals`}>
+                  <thead>
+                    <tr>
+                      <th scope="col">Interval</th>
+                      <th scope="col">Start time</th>
+                      <th scope="col">This interval</th>
+                      <th scope="col">Total</th>
+                    </tr>
+                  </thead>
                   <tbody>
                     {rounds.map((round, roundIndex) => (
                       <tr key={round.index}>
+                        <th scope="row">{round.index + 1}</th>
                         <td>{formatDuration(round.t)}</td>
                         <td>{formatBytes(round.bytesDelivered - (rounds[roundIndex - 1]?.bytesDelivered ?? 0))}</td>
                         <td>{formatBytes(round.bytesDelivered)}</td>
