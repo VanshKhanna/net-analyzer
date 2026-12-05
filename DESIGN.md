@@ -1,5 +1,7 @@
 # Net Analyzer — Design
 
+> **Deprecated.** This is the working design used to plan the build and brief the coding agents. It's kept for reference and to show how the design evolved, and it is no longer kept up to date. For the current design, trade-offs and status, see [README.md](README.md).
+
 > Pick where a request starts and where it goes. Run it live, in an isolated container, and watch the effect move through every layer, from the speed of light up to time-to-first-byte.
 
 **Theme:** Exploration & Understanding. The product is the learning experience; the platform underneath makes every run a clean, controlled, safe experiment.

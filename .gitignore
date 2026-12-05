@@ -9,3 +9,4 @@ __pycache__/
 *.tfplan
 crash.log
 
+.DS_Store

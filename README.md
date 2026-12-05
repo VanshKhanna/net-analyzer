@@ -104,8 +104,8 @@ In priority order. Item 0 comes first; items 1–3 undo the MVP's cuts and compl
 5. **Cold vs. warm connections, and congestion control:** show what connection reuse saves, and compare CUBIC with BBR. Some of these need EC2 workers.
 6. **pcap download and a hop view (TCP traceroute).** A pcap download opens in Wireshark, bridging students to the tool they'll use next. A hop view shows each router and its RTT, which makes the network layer concrete: the TTL counting down, a path that isn't a straight line, and where distance turns into delay (often the ocean crossing).
 7. **A simpler, cheaper platform on EC2.** EC2 costs less than Fargate for always-on work and has fewer restrictions. A network namespace per run would isolate TCP state but not the network card's bandwidth, so keep one run per instance or plenty of bandwidth headroom. The cost: patching and replacing instances myself.
-8. **Code Review:** // todo: Do a deeper code review
-9. **Monitoring/Security/Ops**: // todo: add
+8. **Deeper code review.** Agents wrote most of the code against the contracts. Next is a line-by-line review, starting where a bug costs the most: target checks and IP pinning (`worker/verify.py`), the reviewer-code gate (`infra/site/demo_gate.js`), admission and rate limits (`worker/cloud_runs.py`), and segment reconstruction in the analyzer (`worker/analyze.py`, `worker/packets.py`).
+9. **Monitoring, security and operations.** The queue-age and dead-letter alarms exist but notify no one; route them to email or a pager. Add a scheduled test run that catches a broken speed-test endpoint before a student does, and a dashboard of run success rate and duration. For security, add WAF logging, dependency scanning and an outside review before custom targets ship. For operations, move Terraform state from a local file to S3 with locking, and deploy from CI instead of a laptop.
 
 # How I used AI and time spent
 
